@@ -1,0 +1,103 @@
+import threading
+
+import pytest
+
+pytest.importorskip("winreg")  # startup entry lives in the Windows registry
+from wisper import rune_tray
+from wisper.rune_tray import RuneTray
+
+
+class RecordingUI:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, t, **fields):
+        self.sent.append((t, fields))
+
+    def last(self, t):
+        return next(fields for kind, fields in reversed(self.sent) if kind == t)
+
+
+def make_tray(ui, **overrides):
+    calls = {"toggle": [], "quit": 0, "model": [], "pause": [], "notes": 0, "apps": 0}
+    kwargs = dict(
+        on_toggle=calls["toggle"].append,
+        on_quit=lambda: calls.__setitem__("quit", calls["quit"] + 1),
+        on_notes=lambda: calls.__setitem__("notes", calls["notes"] + 1),
+        on_launcher=lambda: calls.__setitem__("apps", calls["apps"] + 1),
+        startup_cmd='"C:/Nova/Nova.exe"',
+        on_pause_toggle=calls["pause"].append,
+        models=[("parakeet", "Parakeet (rapide, léger)"), ("nano", "Cohere Transcribe nano"), ("2.0", "Cohere Transcribe 2.0")],
+        current_model=lambda: "nano",
+        model_available=lambda key: key != "2.0",
+        on_model=calls["model"].append,
+    )
+    kwargs.update(overrides)
+    return RuneTray(ui=ui, **kwargs), calls
+
+
+def wait_idle(tray):
+    assert tray.idle.wait(5)
+
+
+def test_push_sends_tray_state(monkeypatch):
+    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: True)
+    ui = RecordingUI()
+    tray, _ = make_tray(ui)
+    tray.run_detached()
+    assert ui.last("tray") == {
+        "listening": True, "paused": False, "busy": None, "model": "nano",
+        "models": [
+            {"key": "parakeet", "label": "Parakeet (rapide, léger)", "available": True},
+            {"key": "nano", "label": "Cohere Transcribe nano", "available": True},
+            {"key": "2.0", "label": "Cohere Transcribe 2.0", "available": False},
+        ],
+        "startup": True,
+    }
+
+
+def test_model_click_calls_on_model(monkeypatch):
+    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: False)
+    ui = RecordingUI()
+    tray, calls = make_tray(ui)
+    tray.handle("model:parakeet")
+    wait_idle(tray)
+    assert calls["model"] == ["parakeet"]
+    assert ui.last("tray")["busy"] is None
+
+
+def test_pause_ignored_while_busy(monkeypatch):
+    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: False)
+    release = threading.Event()
+    started = []
+    ui = RecordingUI()
+    tray, _ = make_tray(ui, on_pause_toggle=lambda paused: (started.append(paused), release.wait(5)))
+    tray.handle("pause")
+    tray.handle("pause")
+    tray.handle("model:parakeet")
+    assert ui.last("tray")["busy"] == "pausing"
+    release.set()
+    wait_idle(tray)
+    assert started == [True]
+    assert ui.last("tray")["paused"] is True
+
+
+def test_startup_click_toggles_registry(monkeypatch):
+    state = {"on": False}
+    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: state["on"])
+    monkeypatch.setattr(rune_tray, "set_startup", lambda cmd: state.__setitem__("on", cmd is not None))
+    ui = RecordingUI()
+    tray, _ = make_tray(ui)
+    tray.handle("startup")
+    assert state["on"] is True and ui.last("tray")["startup"] is True
+    tray.handle("startup")
+    assert state["on"] is False
+
+
+def test_quit_calls_on_quit(monkeypatch):
+    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: False)
+    ui = RecordingUI()
+    tray, calls = make_tray(ui)
+    tray.handle("listening")
+    tray.handle("quit")
+    assert calls["toggle"] == [False] and calls["quit"] == 1

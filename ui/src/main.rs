@@ -3,6 +3,7 @@
 mod pill;
 mod protocol;
 mod theme;
+mod tray;
 
 use std::io::BufRead;
 
@@ -23,12 +24,18 @@ const TOOLING_FLAGS: &[&str] =
 /// What the stdin thread drives.
 struct Dispatcher {
     pill: OverlayHandle<pill::Pill>,
+    tray: Option<rune::Tray>,
 }
 
 impl Dispatcher {
     fn handle(&self, msg: In) {
         match msg {
             In::PillShow | In::PillHide | In::PillText { .. } | In::PillFlash { .. } => pill::send(&self.pill, msg),
+            In::Tray(state) => {
+                if let Some(tray) = &self.tray {
+                    tray.set_menu(tray::menu(&state));
+                }
+            }
             _ => {}
         }
     }
@@ -46,7 +53,7 @@ fn main() {
             return vec![WindowSpec::new("nova-pill", preview).into()];
         }
         let host = App::new(spec("Nova", (1.0, 1.0), || (), |_, _| el())).windowless();
-        let dispatcher = Dispatcher { pill: pill::pill_overlay(&host.handle()) };
+        let dispatcher = Dispatcher { pill: pill::pill_overlay(&host.handle()), tray: tray::create() };
         let quit = host.handle();
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines() {

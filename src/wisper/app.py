@@ -19,11 +19,12 @@ from wisper.model_process import ModelProcess
 from wisper.notes import NoteManager
 from wisper.orchestrator import Orchestrator
 from wisper.overlay import OverlayHUD
+from wisper.ui_bridge import RunePill, RuneUI, find_ui_exe
 
 logger = logging.getLogger(__name__)
 
 # Tray "Model" entries: key -> label. Keys are "parakeet" or a Cohere variant.
-MODELS = [("parakeet", "Parakeet (fast, light)")] + [(v, f"Cohere Transcribe {v}") for v in COHERE_MODELS]
+MODELS = [("parakeet", "Parakeet (rapide, léger)")] + [(v, f"Cohere Transcribe {v}") for v in COHERE_MODELS]
 
 
 def _model_config(cfg: Config, key: str) -> Config:
@@ -81,7 +82,23 @@ def main() -> int:
             transcriber.unload()
     audio = AudioCapture(sample_rate=16000)
     injector = TextInjector()
-    overlay = OverlayHUD(width=cfg.overlay_width)
+
+    tray = None  # set below; the UI sends tray clicks only after it has a menu
+
+    def on_ui_event(event: dict) -> None:
+        if event.get("e") == "tray" and tray is not None:
+            tray.handle(event.get("id", ""))
+
+    # One switch for the whole UI: the Rune process when it starts, else tkinter.
+    ui = None
+    ui_exe = find_ui_exe(_root())
+    if ui_exe:
+        ui = RuneUI(ui_exe, _root() / "nova-ui.log", on_event=on_ui_event, on_exit=lambda code: None)
+        if not ui.start():
+            logger.warning("nova-ui did not become ready; using the tkinter UI")
+            ui.stop()
+            ui = None
+    overlay = RunePill(ui) if ui else OverlayHUD(width=cfg.overlay_width)
 
     # overlay.schedule() safely no-ops if the tk root isn't ready yet.
     # Actual UI calls only happen after overlay.create_window() (below), so the
@@ -120,7 +137,7 @@ def main() -> int:
     def guarded_press() -> None:
         # Never wait here: the key could be released before a model load finishes.
         if not engine_lock.acquire(blocking=False):
-            overlay.flash("Loading model...", duration_ms=1500)
+            overlay.flash("Chargement du modèle…", duration_ms=1500)
             return
         try:
             if listening and not paused:
@@ -134,6 +151,7 @@ def main() -> int:
 
     hotkey = HotkeyListener(cfg.hotkey, on_press=guarded_press, on_release=guarded_release)
 
+    from wisper.rune_tray import RuneTray
     from wisper.tray import TrayApp
 
     def on_toggle(state: bool) -> None:
@@ -145,9 +163,9 @@ def main() -> int:
 
     def announce_ready() -> None:
         if transcriber.backend != transcriber.config.backend:
-            overlay.flash("Parakeet fallback active", duration_ms=4000)
+            overlay.flash("Repli Parakeet actif", duration_ms=4000)
         else:
-            overlay.flash("Nova ready", duration_ms=1200)
+            overlay.flash("Nova prête", duration_ms=1200)
 
     def on_pause_toggle(want_paused: bool) -> None:
         nonlocal paused
@@ -158,9 +176,9 @@ def main() -> int:
                 transcriber.unload()
                 orch.cancel()
                 logger.info("Nova paused — engine process stopped, memory freed.")
-                overlay.flash("Nova paused", duration_ms=1500)
+                overlay.flash("Nova en pause", duration_ms=1500)
             else:
-                overlay.flash("Nova resuming...", duration_ms=1500)
+                overlay.flash("Reprise de Nova…", duration_ms=1500)
                 transcriber.load()
                 paused = False
                 logger.info("Nova resumed (%s).", transcriber.backend)
@@ -186,13 +204,13 @@ def main() -> int:
             orch.cancel()
             logger.info("Model switched to %s (saved).", key)
             if paused:
-                overlay.flash("Model saved — loads on resume", duration_ms=2000)
+                overlay.flash("Modèle enregistré : chargé à la reprise", duration_ms=2000)
                 return
-            overlay.flash("Loading model...", duration_ms=60000)
+            overlay.flash("Chargement du modèle…", duration_ms=60000)
             try:
                 transcriber.load()
             except Exception:
-                overlay.flash("Model failed to load — see nova.log", duration_ms=4000)
+                overlay.flash("Échec du chargement du modèle (voir nova.log)", duration_ms=4000)
                 raise
             announce_ready()
 
@@ -206,7 +224,7 @@ def main() -> int:
 
     # Startup toggle targets the packaged exe (frozen: itself; dev: dist build).
     exe = Path(sys.executable) if getattr(sys, "frozen", False) else _root() / "dist" / "Nova" / "Nova.exe"
-    tray = TrayApp(
+    tray_args = dict(
         on_toggle=on_toggle,
         on_quit=on_quit,
         on_notes=notes.open_window,
@@ -218,6 +236,7 @@ def main() -> int:
         model_available=model_available,
         on_model=on_model,
     )
+    tray = RuneTray(ui=ui, **tray_args) if ui else TrayApp(**tray_args)
     overlay.create_window()
 
     def _start_background() -> None:
@@ -225,10 +244,13 @@ def main() -> int:
         tray.run_detached()
         logger.info("Nova ready (%s). Hold '%s' to dictate.", transcriber.backend, cfg.hotkey)
         if transcriber.backend != cfg.backend:
-            overlay.flash("Parakeet fallback active", duration_ms=4000)
+            overlay.flash("Repli Parakeet actif", duration_ms=4000)
 
     threading.Thread(target=_start_background, daemon=True).start()
-    overlay.start()
+    if ui:
+        ui.wait()  # returns on Quit, or if the UI process dies: Nova then shuts down cleanly
+    else:
+        overlay.start()
     hotkey.stop()
     transcriber.unload()
     return 0

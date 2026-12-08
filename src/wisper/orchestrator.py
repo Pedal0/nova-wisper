@@ -181,7 +181,7 @@ class Orchestrator:
                 self._join_partial()
                 if self._cancelled.is_set():
                     return
-                self.overlay.update("Transcription...")
+                self.overlay.update("Transcription…")
                 tail = self.transcriber.transcribe(samples[self._offset:]).strip()
                 full = self._committed + (" " if self._committed and tail else "") + tail
             except Exception:

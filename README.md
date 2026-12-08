@@ -5,20 +5,26 @@
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Model](https://img.shields.io/badge/model-Parakeet--TDT%200.6B%20v3-orange)
+![Model](https://img.shields.io/badge/model-Cohere%20Transcribe%202%20Nano-orange)
 
 ---
 
 ## Overview
 
-Nova runs entirely offline using NVIDIA's **Parakeet-TDT 0.6B v3** model quantized to INT8 via [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). It integrates into Windows as a system tray app with a glass pill HUD that animates when you speak.
+This branch defaults to **Cohere Transcribe 2 Nano** for local dictation in French, with clean transcripts. **Transcribe 2 (2B)** and **Parakeet-TDT 0.6B v3 INT8** are also selectable. Parakeet is the local fallback if Cohere cannot load. It integrates into Windows as a system tray app with a glass pill HUD that animates when you speak.
+
+The current focus is the existing push-to-talk dictation workflow, with Nano as
+the default. Transcribe 2.0 is reserved for a future meeting-recording,
+transcription and minutes workflow; that feature is planned separately.
+
+See [Cohere setup, CPU settings and measurements](docs/cohere.md) for this branch. The transcription engines never send audio to an API. The optional App Launcher still uses its separately configured LLM, as documented below.
 
 **Key capabilities:**
 
 - **Push-to-talk** hold Right Ctrl to record, release to inject
 - **Real-time preview** partial transcription displayed in the overlay while you speak
 - **Universal injection** types into any focused window via `SendInput`
-- **Offline** the model runs locally, nothing leaves your machine
+- **Offline dictation** audio is transcribed locally
 - **Voice notes** capture ideas hands-free with `nova note <text>`
 - **App launcher** open or close any app by voice via `nova open/close <app>`
 - **System tray** toggle listening on/off or quit from the taskbar icon
@@ -31,8 +37,8 @@ Nova runs entirely offline using NVIDIA's **Parakeet-TDT 0.6B v3** model quantiz
 |---|---|
 | OS | Windows 10 / 11 (64-bit) |
 | Python | 3.11+ (dev only) |
-| RAM | 2 GB free |
-| Disk | ~500 MB (model) |
+| RAM | 16 GB recommended for Nano on CPU; see measured usage in the Cohere guide |
+| Disk | Nano weights ~0.92 GB, plus the Python/PyTorch runtime and optional models |
 | Microphone | Any input device |
 
 > **Note:** Nova injects text using `SendInput`. It cannot type into windows running with administrator privileges unless Nova itself is also run as administrator.
@@ -41,7 +47,9 @@ Nova runs entirely offline using NVIDIA's **Parakeet-TDT 0.6B v3** model quantiz
 
 ## Model
 
-Nova uses the **sherpa-onnx Parakeet-TDT 0.6B v3 INT8** model a quantized export of NVIDIA's [parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) optimized for CPU inference.
+The default is [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), using revision-pinned Transformers and local safetensors weights. Both Cohere variants support 14 languages including French, and `clean` / `verbatim` transcripts. They do not stream natively: the overlay is a periodically refreshed transcription of audio segments.
+
+The fallback is **sherpa-onnx Parakeet-TDT 0.6B v3 INT8**, a quantized export of NVIDIA's [parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) optimized for CPU inference:
 
 | Property | Value |
 |---|---|
@@ -68,21 +76,26 @@ Nova uses [uv](https://github.com/astral-sh/uv) for dependency management.
 
 ```bash
 pip install uv
-uv sync --extra dev
+uv sync --extra cohere --extra dev
 ```
 
-> `--extra dev` installs PyInstaller alongside the runtime dependencies. Omit it if you only want to run Nova without building the executable.
+> `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra dev` adds build/test/benchmark tools. For Parakeet alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml`.
 
 ### 3. Download the model
 
 ```bash
-uv run python scripts/download_model.py
+uv run --extra cohere python scripts/download_model.py --model nano
+uv run --extra cohere python scripts/download_model.py --model parakeet
+# Optional larger model:
+uv run --extra cohere python scripts/download_model.py --model 2.0
 ```
 
-This downloads and extracts the model (~500 MB) into `models/`:
+Downloads are explicit and resumable for Cohere. No downloads happen at application startup. Installed models live in `models/`:
 
 ```
 models/
+├── cohere-transcribe-2.0-nano/
+├── cohere-transcribe-2.0/       # optional
 └── sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/
     ├── encoder.int8.onnx
     ├── decoder.int8.onnx
@@ -90,12 +103,12 @@ models/
     └── tokens.txt
 ```
 
-> **Alternatively**, download the archive manually from the [sherpa-onnx releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) and extract it into the `models/` folder at the project root.
+For manual Cohere downloads, follow the [file list](docs/cohere.md#manual-download). For Parakeet, download the archive from the [sherpa-onnx releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) and extract it into `models/`.
 
 ### 4. Run in development
 
 ```bash
-uv run python src/wisper/app.py
+uv run --extra cohere python src/wisper/app.py
 ```
 
 ---
@@ -105,28 +118,29 @@ uv run python src/wisper/app.py
 The build script checks for the model, compiles the executable with PyInstaller, and assembles the final `dist/` folder.
 
 ```bash
-uv run python scripts/build.py
+uv run --extra cohere --extra dev python scripts/build.py
 ```
 
 **Output:**
 
 ```
 dist/
-├── Nova.exe          ← standalone executable
-├── config.yaml       ← user-editable settings
-└── models/           ← copied from project root
-    └── sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/
+└── Nova/
+    ├── Nova.exe       ← standalone Windows application
+    ├── _internal/    ← packaged Python, PyTorch and runtime libraries
+    ├── config.yaml   ← user-editable settings
+    └── models/       ← installed local checkpoints
 ```
 
 > If `models/` is missing, the script exits with an error and tells you to run `download_model.py` first.
 
-To distribute Nova, copy the entire `dist/` folder. No installer needed.
+To distribute Nova, copy the entire `dist/Nova/` folder. No Python installation is needed. The directory-based build avoids unpacking PyTorch at every launch. `--debug` produces `dist/NovaDebug/NovaDebug.exe`. Rebuilding preserves notes and launcher settings; the previous config is backed up as `config.yaml.bak`.
 
 ---
 
 ## Usage
 
-Launch `Nova.exe` (or `uv run python src/wisper/app.py` in dev). A blue icon appears in the system tray.
+Launch `dist/Nova/Nova.exe` (or `uv run --extra cohere python src/wisper/app.py` in dev). A blue icon appears in the system tray. Wait for startup/model loading. `nova.log` records startup errors and the active engine. While final transcription is running, new push-to-talk presses are ignored until it completes.
 
 | Action | Result |
 |---|---|
@@ -216,6 +230,8 @@ Right-click the Nova icon in the taskbar notification area:
 | **Listening: OFF** | Click to re-enable the hotkey |
 | **Notes** | Opens the Nova Notes window |
 | **App Launcher** | Opens the App Launcher settings window |
+| **Pause (unload model)** | Cancels dictation and unloads the model; PyTorch may retain CPU memory |
+| **Resume (reload models)** | Reloads the selected engine and re-enables dictation |
 | **Quit** | Closes Nova |
 
 ---
@@ -226,7 +242,15 @@ Edit `config.yaml` (next to `Nova.exe`, or at the project root in dev) to custom
 
 ```yaml
 hotkey: "right ctrl"        # push-to-talk key (hold to record)
-partial_interval_sec: 0.7   # partial transcription refresh rate (seconds)
+partial_interval_sec: 2.0   # delay between previews (seconds)
+backend: "cohere"           # cohere | parakeet
+cohere_model: "nano"        # nano | "2.0"
+cohere_model_dir: ""        # empty selects the variant's default folder
+language: "fr"              # Cohere language, or auto
+transcript_mode: "clean"    # clean | verbatim
+num_threads: 4
+fallback_to_parakeet: true
+live_preview: true         # false: only decode at pauses and on release
 device: "cpu"               # "cpu" | "cuda"
 model_dir: "models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 overlay_width: 220          # width of the pill HUD in pixels
@@ -234,7 +258,9 @@ inject_min_chars: 1         # minimum characters required to inject text
 log_level: "INFO"           # "DEBUG" | "INFO" | "WARNING"
 ```
 
-**CUDA support:** Set `device: "cuda"` if you have a compatible NVIDIA GPU and the CUDA-enabled sherpa-onnx package installed. Nova falls back to CPU automatically if CUDA is unavailable.
+**CUDA support:** Cohere requires CUDA-enabled PyTorch; Parakeet requires CUDA-enabled sherpa-onnx. Select `device: "cpu"` on an Intel-only laptop. GPU execution has not been verified on the reference machine.
+
+Old configs with `model_dir` but no `backend` keep using Parakeet. With Cohere selected, a load failure falls back to Parakeet only if `fallback_to_parakeet: true` and its model is installed; the log and overlay identify the fallback. Set it to `false` when benchmarking Cohere.
 
 ---
 
@@ -246,7 +272,9 @@ nova/
 │   ├── app.py           # entry point
 │   ├── orchestrator.py  # state machine: IDLE → CAPTURE → INJECT
 │   ├── audio_capture.py # microphone recording
-│   ├── transcriber.py   # sherpa-onnx wrapper
+│   ├── transcriber.py   # Parakeet wrapper and backend selection
+│   ├── cohere_transcriber.py # local Transformers adapter
+│   ├── model_assets.py  # pinned checkpoints and required files
 │   ├── injector.py      # text injection via pynput
 │   ├── hotkey.py        # push-to-talk key listener
 │   ├── notes.py         # voice note capture + notepad UI
@@ -269,4 +297,4 @@ nova/
 
 MIT License see [LICENSE](LICENSE) for details.
 
-The bundled model weights (**Parakeet-TDT 0.6B v3**) are released by NVIDIA under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license.
+Cohere Transcribe 2 / Nano weights are Apache 2.0. The optional **Parakeet-TDT 0.6B v3** weights are released by NVIDIA under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Downloaded model cards are retained with the weights.

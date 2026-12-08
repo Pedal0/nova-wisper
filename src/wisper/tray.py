@@ -82,7 +82,7 @@ class TrayApp:
                         "Resuming..." if self._pause_busy and self._paused
                         else "Pausing..." if self._pause_busy
                         else "Resume (reload models)" if self._paused
-                        else "Pause (free memory)"
+                        else "Pause (unload model)"
                     ),
                     self._toggle_pause,
                 )

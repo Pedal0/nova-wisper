@@ -16,10 +16,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+cohere = [
+    "torch>=2.6",
+    # Cohere ASR v2 is not in a stable Transformers release yet.
+    "transformers @ https://github.com/huggingface/transformers/archive/5c741e5558569b9059500f36d03ac7d8af90c415.zip",
+    "librosa>=0.11",
+]
 dev = [
     "pytest>=8.0",
-    "pyinstaller>=6.0",
+    # Tcl/Tk 9 embedded resources (Python 3.14 on Windows).
+    "pyinstaller>=6.22.3",
     "soundfile>=0.14.0",
+    "psutil>=6.0",
 ]
 
 [project.scripts]
@@ -28,6 +36,9 @@ nova = "wisper.app:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/wisper"]

@@ -1,27 +1,10 @@
 from __future__ import annotations
 
 import logging
+import argparse
 import sys
 import threading
 from pathlib import Path
-
-# Windows: preload sherpa-onnx's bundled onnxruntime.dll before importing any
-# wisper module. C:\Windows\System32\onnxruntime.dll (v1.17, Windows AI
-# component) otherwise shadows sherpa-onnx's v1.24, causing a fatal API
-# version mismatch. Loading by full path first registers the module name in
-# the process DLL cache; sherpa-onnx's C extension then reuses it.
-if sys.platform == "win32":
-    def _preload_ort() -> None:
-        import ctypes, importlib.util, os
-        if getattr(sys, "frozen", False):
-            p = os.path.join(sys._MEIPASS, "onnxruntime.dll")
-        else:
-            s = importlib.util.find_spec("sherpa_onnx")
-            p = os.path.join(os.path.dirname(s.origin), "lib", "onnxruntime.dll") if s else ""
-        if p and os.path.exists(p):
-            ctypes.CDLL(p)
-    _preload_ort()
-    del _preload_ort
 
 from wisper.audio_capture import AudioCapture
 from wisper.config import Config, load_config
@@ -32,7 +15,7 @@ from wisper.logging_setup import setup_logging
 from wisper.notes import NoteManager
 from wisper.orchestrator import Orchestrator
 from wisper.overlay import OverlayHUD
-from wisper.transcriber import Transcriber
+from wisper.transcriber import create_transcriber
 
 logger = logging.getLogger(__name__)
 
@@ -45,20 +28,37 @@ def _root() -> Path:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Nova local dictation")
+    parser.add_argument("--check-audio", type=Path, help="Transcribe a local 16 kHz mono PCM16 WAV and exit (no microphone)")
+    args = parser.parse_args()
     cfg_path = _root() / "config.yaml"
-    cfg = load_config(cfg_path) if cfg_path.exists() else Config()
-    setup_logging(cfg.log_level)
-
-    model_dir = _root() / cfg.model_dir
-    if not model_dir.exists():
-        logger.error(
-            "Model not found: %s — run: uv run python scripts/download_model.py",
-            model_dir,
-        )
+    setup_logging(path=_root() / "nova.log")
+    try:
+        cfg = load_config(cfg_path) if cfg_path.exists() else Config()
+        logging.getLogger().setLevel(cfg.log_level)
+        logger.info("Loading %s/%s (%s)...", cfg.backend, cfg.cohere_model, cfg.device)
+        transcriber = create_transcriber(cfg, _root())
+    except Exception as exc:
+        logger.exception("Nova could not start")
+        if getattr(sys, "frozen", False) and not args.check_audio:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, str(exc), "Nova - startup error", 0x10)
         return 1
-
-    logger.info("Loading model (%s)...", cfg.device)
-    transcriber = Transcriber(str(model_dir), device=cfg.device)
+    if args.check_audio:
+        import wave
+        import numpy as np
+        try:
+            with wave.open(str(args.check_audio), "rb") as wav:
+                if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
+                    raise ValueError("--check-audio needs a 16 kHz mono PCM16 WAV")
+                samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+            logger.info("Audio check (%s): %s", transcriber.backend, transcriber.transcribe(samples))
+            return 0
+        except Exception:
+            logger.exception("Audio check failed")
+            return 1
+        finally:
+            transcriber.unload()
     audio = AudioCapture(sample_rate=16000)
     injector = TextInjector()
     overlay = OverlayHUD(width=cfg.overlay_width)
@@ -89,6 +89,7 @@ def main() -> int:
         max_chunk_sec=cfg.max_chunk_sec,
         note_callback=notes.on_note,
         app_callback=launcher.handle,
+        live_preview=cfg.live_preview,
     )
 
     listening = True
@@ -99,8 +100,7 @@ def main() -> int:
             orch.on_press()
 
     def guarded_release() -> None:
-        if listening and not paused:
-            orch.on_release()
+        orch.on_release()
 
     hotkey = HotkeyListener(cfg.hotkey, on_press=guarded_press, on_release=guarded_release)
 
@@ -109,14 +109,17 @@ def main() -> int:
     def on_toggle(state: bool) -> None:
         nonlocal listening
         listening = state
+        if not state:
+            orch.cancel()
         logger.info("Listening %s", "enabled" if state else "disabled")
 
     def on_pause_toggle(want_paused: bool) -> None:
         nonlocal paused
         if want_paused:
-            transcriber.unload()
             paused = True
-            logger.info("Nova paused — model unloaded, memory freed.")
+            orch.cancel()
+            transcriber.unload()
+            logger.info("Nova paused — model unloaded.")
             overlay.flash("Nova paused", duration_ms=1500)
         else:
             overlay.flash("Nova resuming...", duration_ms=1500)
@@ -126,11 +129,14 @@ def main() -> int:
             overlay.flash("Nova ready", duration_ms=1200)
 
     def on_quit() -> None:
+        nonlocal paused
+        paused = True
         hotkey.stop()
+        orch.cancel()
         overlay.close()
 
     # Startup toggle targets the packaged exe (frozen: itself; dev: dist build).
-    exe = Path(sys.executable) if getattr(sys, "frozen", False) else _root() / "dist" / "Nova.exe"
+    exe = Path(sys.executable) if getattr(sys, "frozen", False) else _root() / "dist" / "Nova" / "Nova.exe"
     tray = TrayApp(
         on_toggle=on_toggle,
         on_quit=on_quit,
@@ -144,7 +150,9 @@ def main() -> int:
     def _start_background() -> None:
         hotkey.start()
         tray.run_detached()
-        logger.info("Nova ready. Hold '%s' to dictate.", cfg.hotkey)
+        logger.info("Nova ready (%s). Hold '%s' to dictate.", transcriber.backend, cfg.hotkey)
+        if transcriber.backend != cfg.backend:
+            overlay.flash("Parakeet fallback active", duration_ms=4000)
 
     threading.Thread(target=_start_background, daemon=True).start()
     overlay.start()

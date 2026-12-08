@@ -8,3 +8,4 @@ dist/
 build/
 notes.json
 launcher.json
+nova.log*

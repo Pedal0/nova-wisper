@@ -134,6 +134,7 @@ class OverlayHUD:
         self._visible = False
         self._current_text = ""
         self._type_after: str | None = None
+        self._flash_after: str | None = None
         self._fade_raw = 0.0
         self._tick_count = 0
         self._base_x = 0
@@ -240,7 +241,7 @@ class OverlayHUD:
             self._on_show()
             self._start_type(message)
             if self._root:
-                self._root.after(duration_ms, self.hide)
+                self._flash_after = self._root.after(duration_ms, self.hide)
         if self._root:
             self._root.after(0, _do)
 
@@ -256,6 +257,10 @@ class OverlayHUD:
     def _on_show(self) -> None:
         if self._root is None or self._canvas is None:
             return
+        # A newer flash or a dictation owns the pill: drop an older flash's auto-hide.
+        if self._flash_after:
+            self._root.after_cancel(self._flash_after)
+            self._flash_after = None
         self._canvas.itemconfig(self._text_id, text="", state="hidden")
         for bid in self._bars:
             self._canvas.itemconfig(bid, state="hidden")

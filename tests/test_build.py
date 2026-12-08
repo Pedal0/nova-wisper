@@ -35,6 +35,11 @@ def test_build_copies_models_without_hf_cache_and_backs_up_config(tmp_path, monk
     assert (dist / "models" / model.name / "model.safetensors").read_bytes() == b"weights"
     config = yaml.safe_load((dist / "config.yaml").read_text())
     assert config["cohere_model_dir"] == ""  # changing nano -> 2.0 must still work
+    assert config["hotkey"] == "f9"  # a rebuild keeps the user's settings
+    (build.DIST / "launcher.json").write_text('{"old": 1}', encoding="utf-8")
+    build._migrate_single_file_data(False)
+    assert (dist / "launcher.json").read_text() == '{"old": 1}'  # single-file build data
+    assert (dist / "notes.json").read_text() == '["keep"]'  # never overwritten
 
 
 def test_build_rejects_incomplete_selected_model(tmp_path, monkeypatch):

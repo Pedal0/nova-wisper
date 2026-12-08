@@ -48,7 +48,7 @@ class CohereTranscriber:
             if device == "cuda" and not torch.cuda.is_available():
                 logger.warning("CUDA unavailable; using CPU for Cohere.")
                 device = "cpu"
-            # This laptop has no native BF16 acceleration: FP32 avoids slow emulation.
+            # Most CPUs emulate BF16 slowly: use FP32 unless a BF16-capable GPU runs it.
             dtype = torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float32
             processor = CohereAsrV2Processor.from_pretrained(str(self._dir), local_files_only=True)
             model = CohereAsrV2ForConditionalGeneration.from_pretrained(

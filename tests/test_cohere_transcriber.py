@@ -90,11 +90,11 @@ def test_fallback_is_local_and_can_be_disabled(tmp_path, monkeypatch, caplog):
     model_files(tmp_path / Config().model_dir, PARAKEET_FILES)
     fake = MagicMock()
     monkeypatch.setattr("wisper.transcriber.Transcriber", fake)
-    create_transcriber(Config(), tmp_path)
+    create_transcriber(Config(backend="cohere"), tmp_path)
     assert fake.call_count == 1
     assert "Falling back to local Parakeet" in caplog.text
     with pytest.raises(FileNotFoundError):
-        create_transcriber(Config(fallback_to_parakeet=False), tmp_path)
+        create_transcriber(Config(backend="cohere", fallback_to_parakeet=False), tmp_path)
     assert fake.call_count == 1
 
 
@@ -107,6 +107,6 @@ def test_checkpoint_decoder_error_uses_fallback(tmp_path, monkeypatch):
     parakeet = MagicMock()
     monkeypatch.setattr("wisper.cohere_transcriber.CohereTranscriber", cohere)
     monkeypatch.setattr("wisper.transcriber.Transcriber", parakeet)
-    assert create_transcriber(Config(), tmp_path) is parakeet.return_value
+    assert create_transcriber(Config(backend="cohere"), tmp_path) is parakeet.return_value
     with pytest.raises(CheckpointError, match="corrupt checkpoint"):
-        create_transcriber(Config(fallback_to_parakeet=False), tmp_path)
+        create_transcriber(Config(backend="cohere", fallback_to_parakeet=False), tmp_path)

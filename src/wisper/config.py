@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import math
+import os
+import re
 
 import yaml
 
@@ -12,10 +14,10 @@ from wisper.model_assets import COHERE_MODELS, PARAKEET_DIR, cohere_dir
 @dataclass(frozen=True)
 class Config:
     hotkey: str = "right ctrl"
-    partial_interval_sec: float = 2.0
+    partial_interval_sec: float = 0.7
     device: str = "cpu"
-    model_dir: str = PARAKEET_DIR  # legacy Parakeet path, also used for fallback
-    backend: str = "cohere"
+    model_dir: str = PARAKEET_DIR  # Parakeet path, also used for fallback
+    backend: str = "parakeet"  # Cohere is opt-in: it needs `uv sync --extra cohere`
     cohere_model: str = "nano"
     cohere_model_dir: str = ""  # empty selects the standard path for the variant
     language: str = "fr"
@@ -68,7 +70,18 @@ def load_config(path: str | Path) -> Config:
         raise ValueError("config.yaml must contain a mapping of settings")
     known = set(Config.__dataclass_fields__)
     filtered = {k: v for k, v in data.items() if k in known}
-    # Existing configurations keep their Parakeet selection until explicitly migrated.
-    if "backend" not in data and "model_dir" in data:
-        filtered["backend"] = "parakeet"
     return Config(**filtered)
+
+
+def save_settings(path: str | Path, **values: str) -> None:
+    """Rewrite only these top-level keys, keeping the user's comments and layout."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    for key, value in values.items():
+        line = f'{key}: "{value}"'
+        text, found = re.subn(rf'^{key}:[^\S\n]*("[^"\n]*"|\'[^\'\n]*\'|[^\s#]*)', lambda _: line, text, count=1, flags=re.M)
+        if not found:
+            text += ("\n" if text and not text.endswith("\n") else "") + line + "\n"
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)  # atomic: a crash never leaves a half-written config

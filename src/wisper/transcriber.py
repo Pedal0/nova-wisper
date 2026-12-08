@@ -52,8 +52,8 @@ class Transcriber:
         import sys
         if sys.platform == "win32":
             spec = importlib.util.find_spec("sherpa_onnx")
-            dll = Path(spec.origin).parent / "lib" / "onnxruntime.dll"
-            if dll.exists():
+            dll = Path(spec.origin).parent / "lib" / "onnxruntime.dll" if spec and spec.origin else None
+            if dll and dll.exists():
                 ctypes.CDLL(str(dll))
         import sherpa_onnx
         return sherpa_onnx.OfflineRecognizer.from_transducer(

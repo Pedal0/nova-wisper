@@ -56,14 +56,20 @@ class TrayApp:
         on_launcher: Callable[[], None] | None = None,
         startup_cmd: str | None = None,
         on_pause_toggle: Callable[[bool], None] | None = None,
+        models: list[tuple[str, str]] | None = None,
+        current_model: Callable[[], str] | None = None,
+        model_available: Callable[[str], bool] | None = None,
+        on_model: Callable[[str], None] | None = None,
     ) -> None:
         self._on_toggle = on_toggle
         self._on_quit = on_quit
         self._startup_cmd = startup_cmd
         self._on_pause_toggle = on_pause_toggle
+        self._on_model = on_model
         self._listening = True
         self._paused = False
         self._pause_busy = False
+        self._model_busy = False
 
         menu_items: list[pystray.MenuItem] = [
             pystray.MenuItem(
@@ -71,6 +77,11 @@ class TrayApp:
                 self._toggle,
             ),
         ]
+        if on_model is not None and models and current_model and model_available:
+            menu_items.append(pystray.MenuItem(
+                lambda item: "Model (loading...)" if self._model_busy else "Model",
+                pystray.Menu(*(self._model_item(key, label, current_model, model_available) for key, label in models)),
+            ))
         if on_notes is not None:
             menu_items.append(pystray.MenuItem("Notes", on_notes))
         if on_launcher is not None:
@@ -126,6 +137,33 @@ class TrayApp:
                 self._pause_busy = False
                 self._icon.update_menu()
 
+        threading.Thread(target=run, daemon=True).start()
+
+    def _model_item(self, key, label, current_model, model_available) -> pystray.MenuItem:
+        return pystray.MenuItem(
+            lambda item: label if model_available(key) else f"{label} (not installed)",
+            lambda: self._choose_model(key),
+            checked=lambda item: current_model() == key,
+            enabled=lambda item: not self._model_busy and model_available(key),
+            radio=True,
+        )
+
+    def _choose_model(self, key: str) -> None:
+        if self._model_busy or self._on_model is None:
+            return
+        self._model_busy = True
+        self._icon.update_menu()
+
+        def run() -> None:
+            try:
+                self._on_model(key)
+            except Exception:
+                logger.exception("model switch failed")
+            finally:
+                self._model_busy = False
+                self._icon.update_menu()
+
+        # Loading a model takes seconds: keep the tray responsive.
         threading.Thread(target=run, daemon=True).start()
 
     def _toggle_startup(self) -> None:

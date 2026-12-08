@@ -143,7 +143,7 @@ class Orchestrator:
         self._offset += split
         if text:
             self._committed += (" " if self._committed else "") + text
-            logger.info("Chunk buffered: %r", text)
+            logger.debug("Chunk buffered: %r", text)
             self._last_partial = ""
             self.overlay.update(self._committed)
 
@@ -227,18 +227,18 @@ class Orchestrator:
             m = _NOTE_RE.match(cleaned)
             if m is not None:
                 content = (m.group(1) or "").strip() or None
-                logger.info("Note trigger: %r", content)
+                logger.debug("Note trigger: %r", content)
                 self.note_callback(content)
                 return
 
         # 2. App launcher trigger — any other "nova …" phrase.
         if self.app_callback and _NOVA_PREFIX_RE.match(cleaned):
-            logger.info("App launcher trigger: %r", full)
+            logger.debug("App launcher trigger: %r", full)
             self.app_callback(full)
             return
 
         if len(full) >= self.inject_min_chars:
-            logger.info("Injecting: %r", full)
+            logger.debug("Injecting: %r", full)
             self.injector.type(full)
         else:
             logger.info("Empty/short transcription, nothing injected.")

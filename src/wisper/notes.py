@@ -100,7 +100,7 @@ class NoteManager:
             }
             self._notes.append(entry)
             self._save()
-            logger.info("Note saved: %r", text)
+            logger.debug("Note saved: %r", text)
         self._schedule(self._open_or_refresh)
 
     def open_window(self) -> None:
@@ -343,7 +343,7 @@ class NoteManager:
                 note["edited_at"] = datetime.now().isoformat(timespec="seconds")
                 break
         self._save()
-        logger.info("Note edited: %r", new_text)
+        logger.debug("Note edited: %r", new_text)
         self._refresh_list()
 
     def _delete(self, note_id: str) -> None:

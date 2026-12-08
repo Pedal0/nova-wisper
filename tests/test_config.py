@@ -1,6 +1,6 @@
 import textwrap
 import pytest
-from wisper.config import Config, load_config
+from wisper.config import Config, load_config, save_settings
 
 
 def test_load_config_reads_values(tmp_path):
@@ -32,8 +32,9 @@ def test_load_config_uses_defaults_for_missing_keys(tmp_path):
     cfg = load_config(p)
     assert cfg.hotkey == "f9"
     assert cfg.realtime_typing is True      # defaut
-    assert cfg.partial_interval_sec == 2.0  # defaut
+    assert cfg.partial_interval_sec == 0.7  # defaut
     assert cfg.device == "cpu"             # defaut
+    assert cfg.backend == "parakeet"       # Cohere is opt-in
 
 
 def test_legacy_config_keeps_parakeet(tmp_path):
@@ -45,8 +46,21 @@ def test_legacy_config_keeps_parakeet(tmp_path):
 
 
 def test_variant_selects_correct_directory(tmp_path):
-    assert Config().selected_model_dir(tmp_path).name == "cohere-transcribe-2.0-nano"
-    assert Config(cohere_model="2.0").selected_model_dir(tmp_path).name == "cohere-transcribe-2.0"
+    assert Config(backend="cohere").selected_model_dir(tmp_path).name == "cohere-transcribe-2.0-nano"
+    assert Config(backend="cohere", cohere_model="2.0").selected_model_dir(tmp_path).name == "cohere-transcribe-2.0"
+
+
+def test_save_settings_keeps_comments_and_adds_missing_keys(tmp_path):
+    p = tmp_path / "config.yaml"
+    p.write_text('hotkey: "right ctrl"  # ptt\nbackend: parakeet   # "cohere" | "parakeet"\nlog_level: "INFO"', encoding="utf-8")
+    save_settings(p, backend="cohere", cohere_model="2.0")
+    text = p.read_text(encoding="utf-8")
+    assert 'backend: "cohere"   # "cohere" | "parakeet"' in text
+    assert 'hotkey: "right ctrl"  # ptt' in text
+    cfg = load_config(p)
+    assert (cfg.backend, cfg.cohere_model, cfg.log_level) == ("cohere", "2.0", "INFO")
+    save_settings(tmp_path / "new.yaml", backend="parakeet")
+    assert load_config(tmp_path / "new.yaml").backend == "parakeet"
 
 
 @pytest.mark.parametrize("values", [

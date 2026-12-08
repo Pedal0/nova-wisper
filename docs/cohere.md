@@ -2,10 +2,10 @@
 
 ## Current scope
 
-Nano is the chosen default for live push-to-talk dictation, retaining the existing
-overlay, text injection, Notes, App Launcher and pause/resume workflow. Parakeet
-remains the local fallback. The downloaded Transcribe 2.0 model is reserved for a
-future full-meeting recording, transcription and minutes feature.
+Parakeet stays the default engine. Nano is an opt-in engine for live push-to-talk
+dictation, retaining the existing overlay, text injection, Notes, App Launcher and
+pause/resume workflow; Parakeet remains the local fallback. Transcribe 2.0 can be
+selected too, but it is slow on CPU.
 
 ## Local setup
 
@@ -16,9 +16,10 @@ uv run --extra cohere python scripts/download_model.py --model parakeet
 uv run --extra cohere python src/wisper/app.py
 ```
 
-Nano is the default. To install the optional 2B model, run the downloader with
-`--model 2.0`, then set `cohere_model: "2.0"`. Keep `cohere_model_dir: ""` to
-automatically use the matching folder. Set `backend: parakeet` to select Parakeet.
+Pick the engine in the tray **Model** menu: the choice is saved to `config.yaml`
+(`backend` and `cohere_model`) and applied without restarting. Only downloaded
+models can be selected. To install the optional 2B model, run the downloader with
+`--model 2.0`. Keep `cohere_model_dir: ""` to automatically use the matching folder.
 The legacy `model_dir` setting is the Parakeet path, including for fallback.
 
 | Checkpoint | Weight file size | CPU dtype |
@@ -178,11 +179,11 @@ so displayed previews were typically 3–4 seconds apart. This is usable periodi
 feedback, not streaming text; Parakeet remains the faster CPU option.
 These measurements exclude real microphone/device latency and Windows typing time.
 
-**Pause memory limit:** model objects and all Python-visible CPU tensors are
-collected, but this PyTorch Windows build retains roughly 2.1 GiB RSS after
-unload. Pause cancels dictation and unloads the model; it does not guarantee
-returning that memory to Windows. Exiting Nova releases the process memory.
-Parakeet returns to approximately 63 MiB after unload in the same test.
+**Pause memory:** inside one process, this PyTorch Windows build retains roughly
+2.1 GiB RSS after the model is released (benchmark below). Nova therefore runs the
+engine in a child process: Pause and tray model switches end that process, which
+returns all of its memory to Windows. The UI process never imports PyTorch.
+In the in-process benchmark, Parakeet returns to approximately 63 MiB after unload.
 Two successive Nano unload/reload cycles preserved the transcript: unloading
 took 0.20 / 0.19 s and reloading took 3.01 / 2.30 s. RSS after reloading was
 2,272 / 2,254 MiB; these two cycles did not show model-sized memory accumulation.

@@ -11,13 +11,9 @@
 
 ## Overview
 
-This branch defaults to **Cohere Transcribe 2 Nano** for local dictation in French, with clean transcripts. **Transcribe 2 (2B)** and **Parakeet-TDT 0.6B v3 INT8** are also selectable. Parakeet is the local fallback if Cohere cannot load. It integrates into Windows as a system tray app with a glass pill HUD that animates when you speak.
+Nova dictates locally with **Parakeet-TDT 0.6B v3 INT8** by default. **Cohere Transcribe 2 Nano** (better French punctuation, heavier) and **Transcribe 2 (2B)** are optional, picked from the tray **Model** menu. Parakeet is the local fallback if Cohere cannot load. It integrates into Windows as a system tray app with a glass pill HUD that animates when you speak.
 
-The current focus is the existing push-to-talk dictation workflow, with Nano as
-the default. Transcribe 2.0 is reserved for a future meeting-recording,
-transcription and minutes workflow; that feature is planned separately.
-
-See [Cohere setup, CPU settings and measurements](docs/cohere.md) for this branch. The transcription engines never send audio to an API. The optional App Launcher still uses its separately configured LLM, as documented below.
+See [Cohere setup, CPU settings and measurements](docs/cohere.md). The transcription engines never send audio to an API. The optional App Launcher still uses its separately configured LLM, as documented below.
 
 **Key capabilities:**
 
@@ -134,7 +130,9 @@ dist/
 
 > If `models/` is missing, the script exits with an error and tells you to run `download_model.py` first.
 
-To distribute Nova, copy the entire `dist/Nova/` folder. No Python installation is needed. The directory-based build avoids unpacking PyTorch at every launch. `--debug` produces `dist/NovaDebug/NovaDebug.exe`. Rebuilding preserves notes and launcher settings; the previous config is backed up as `config.yaml.bak`.
+To distribute Nova, copy the entire `dist/Nova/` folder. No Python installation is needed. The directory-based build avoids unpacking PyTorch at every launch. `--debug` produces `dist/NovaDebug/NovaDebug.exe`. Rebuilding preserves notes, launcher settings and your `config.yaml` values (new settings are added); the previous config is backed up as `config.yaml.bak`.
+
+> **Upgrading from the single-file build:** the executable moved from `dist/Nova.exe` to `dist/Nova/Nova.exe`. If **Start with Windows** was enabled, untick and re-tick it once from the new executable, then delete the old `dist/Nova.exe`.
 
 ---
 
@@ -228,9 +226,10 @@ Right-click the Nova icon in the taskbar notification area:
 |---|---|
 | **Listening: ON** | Click to disable the hotkey (no recording) |
 | **Listening: OFF** | Click to re-enable the hotkey |
+| **Model** | Parakeet or Cohere Transcribe (nano / 2.0). Switches live, unloads the previous engine and saves the choice in `config.yaml`. Models not downloaded are greyed out |
 | **Notes** | Opens the Nova Notes window |
 | **App Launcher** | Opens the App Launcher settings window |
-| **Pause (unload model)** | Cancels dictation and unloads the model; PyTorch may retain CPU memory |
+| **Pause (unload model)** | Cancels dictation and stops the engine process, so all of its memory is returned |
 | **Resume (reload models)** | Reloads the selected engine and re-enables dictation |
 | **Quit** | Closes Nova |
 
@@ -242,8 +241,8 @@ Edit `config.yaml` (next to `Nova.exe`, or at the project root in dev) to custom
 
 ```yaml
 hotkey: "right ctrl"        # push-to-talk key (hold to record)
-partial_interval_sec: 2.0   # delay between previews (seconds)
-backend: "cohere"           # cohere | parakeet
+partial_interval_sec: 0.7   # delay between previews (seconds)
+backend: "parakeet"         # parakeet | cohere (also set by the tray Model menu)
 cohere_model: "nano"        # nano | "2.0"
 cohere_model_dir: ""        # empty selects the variant's default folder
 language: "fr"              # Cohere language, or auto
@@ -260,7 +259,7 @@ log_level: "INFO"           # "DEBUG" | "INFO" | "WARNING"
 
 **CUDA support:** Cohere requires CUDA-enabled PyTorch; Parakeet requires CUDA-enabled sherpa-onnx. Select `device: "cpu"` on an Intel-only laptop. GPU execution has not been verified on the reference machine.
 
-Old configs with `model_dir` but no `backend` keep using Parakeet. With Cohere selected, a load failure falls back to Parakeet only if `fallback_to_parakeet: true` and its model is installed; the log and overlay identify the fallback. Set it to `false` when benchmarking Cohere.
+The model runs in a separate `Nova.exe` process (its log is `nova-engine.log`); Pause and model switches end that process. Old configs without `backend` keep using Parakeet. With Cohere selected, a load failure falls back to Parakeet only if `fallback_to_parakeet: true` and its model is installed; the log and overlay identify the fallback. Set it to `false` when benchmarking Cohere.
 
 ---
 

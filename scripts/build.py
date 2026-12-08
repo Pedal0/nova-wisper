@@ -68,6 +68,15 @@ def _copy_models(debug: bool) -> None:
             shutil.copytree(source, dest / source.name, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".cache"))
 
 
+def _migrate_single_file_data(debug: bool) -> None:
+    # The old single-file build kept user data next to dist/Nova.exe: copy it once.
+    folder = DIST / ("NovaDebug" if debug else "Nova")
+    for name in ("notes.json", "launcher.json", "config.yaml"):
+        if (DIST / name).is_file() and not (folder / name).exists():
+            shutil.copy2(DIST / name, folder / name)
+            print(f"Migrated {name} from the previous single-file build")
+
+
 def _copy_config(debug: bool) -> None:
     cfg = load_config(CONFIG)
     data = asdict(cfg)
@@ -77,6 +86,10 @@ def _copy_config(debug: bool) -> None:
     dest = DIST / ("NovaDebug" if debug else "Nova") / "config.yaml"
     if dest.exists():
         shutil.copy2(dest, dest.with_suffix(".yaml.bak"))
+        # Keep the user's settings (e.g. the model picked in the tray); only add new keys.
+        previous = yaml.safe_load(dest.read_text(encoding="utf-8"))
+        if isinstance(previous, dict):
+            data.update(previous)
     dest.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     print(f"Config written to {dest}")
 
@@ -92,6 +105,7 @@ def main() -> int:
         return 1
 
     _copy_models(debug)
+    _migrate_single_file_data(debug)
     _copy_config(debug)
 
     exe_name = "NovaDebug.exe" if debug else "Nova.exe"

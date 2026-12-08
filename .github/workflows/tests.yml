@@ -27,7 +27,7 @@ jobs:
       # Only install what the offline tests need — no sherpa-onnx, sounddevice,
       # pynput, or other platform/hardware deps that can't run in CI.
       - name: Install test dependencies
-        run: pip install pytest numpy pyyaml
+        run: pip install pytest numpy pyyaml psutil
 
       # PYTHONPATH exposes src/wisper without a full package install.
       # Tests excluded:
@@ -47,4 +47,5 @@ jobs:
             tests/test_cohere_transcriber.py \
             tests/test_build.py \
             tests/test_download_model.py \
+            tests/test_model_process.py \
             -v

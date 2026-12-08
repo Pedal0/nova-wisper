@@ -48,4 +48,5 @@ jobs:
             tests/test_build.py \
             tests/test_download_model.py \
             tests/test_model_process.py \
+            tests/test_ui_bridge.py \
             -v

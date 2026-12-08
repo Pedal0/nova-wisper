@@ -1,0 +1,71 @@
+"""Packaging must keep user data and produce portable model paths."""
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+
+import yaml
+
+
+def build_module():
+    spec = importlib.util.spec_from_file_location("nova_build", Path(__file__).parents[1] / "scripts/build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_build_copies_models_without_hf_cache_and_backs_up_config(tmp_path, monkeypatch):
+    build = build_module()
+    for name, value in {"ROOT": tmp_path, "MODELS": tmp_path / "models",
+                        "DIST": tmp_path / "dist", "CONFIG": tmp_path / "config.yaml"}.items():
+        monkeypatch.setattr(build, name, value)
+    model = tmp_path / "models/cohere-transcribe-2.0-nano"
+    (model / ".cache").mkdir(parents=True)
+    (model / "model.safetensors").write_bytes(b"weights")
+    (model / ".cache/download").write_bytes(b"cache")
+    build.CONFIG.write_text('backend: cohere\ncohere_model: nano\n', encoding="utf-8")
+    dist = build.DIST / "Nova"
+    dist.mkdir(parents=True)
+    (dist / "notes.json").write_text('["keep"]', encoding="utf-8")
+    (dist / "config.yaml").write_text('hotkey: f9\n', encoding="utf-8")
+    build._copy_models(False)
+    build._copy_config(False)
+    assert (dist / "notes.json").read_text() == '["keep"]'
+    assert (dist / "config.yaml.bak").read_text() == 'hotkey: f9\n'
+    assert not (dist / "models" / model.name / ".cache").exists()
+    assert (dist / "models" / model.name / "model.safetensors").read_bytes() == b"weights"
+    config = yaml.safe_load((dist / "config.yaml").read_text())
+    assert config["cohere_model_dir"] == ""  # changing nano -> 2.0 must still work
+    assert config["hotkey"] == "f9"  # a rebuild keeps the user's settings
+    (build.DIST / "launcher.json").write_text('{"old": 1}', encoding="utf-8")
+    build._migrate_single_file_data(False)
+    assert (dist / "launcher.json").read_text() == '{"old": 1}'  # single-file build data
+    assert (dist / "notes.json").read_text() == '["keep"]'  # never overwritten
+
+
+def test_build_rejects_incomplete_selected_model(tmp_path, monkeypatch):
+    build = build_module()
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "CONFIG", tmp_path / "config.yaml")
+    build.CONFIG.write_text('backend: cohere\nfallback_to_parakeet: true\n', encoding="utf-8")
+    assert build._check_models() is False
+
+
+def test_rebuild_replaces_runtime_and_preserves_user_files(tmp_path, monkeypatch):
+    build = build_module()
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "DIST", tmp_path / "dist")
+    monkeypatch.setattr(build.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0))
+    staging = tmp_path / "build/package/Nova"
+    (staging / "_internal").mkdir(parents=True)
+    (staging / "_internal/new.dll").write_bytes(b"new runtime")
+    (staging / "Nova.exe").write_bytes(b"new executable")
+    installed = tmp_path / "dist/Nova"
+    (installed / "_internal").mkdir(parents=True)
+    (installed / "_internal/obsolete.dll").write_bytes(b"old runtime")
+    for name in ("notes.json", "launcher.json", "config.yaml"):
+        (installed / name).write_text("user data", encoding="utf-8")
+    assert build._compile(False)
+    assert not (installed / "_internal/obsolete.dll").exists()
+    assert (installed / "_internal/new.dll").read_bytes() == b"new runtime"
+    for name in ("notes.json", "launcher.json", "config.yaml"):
+        assert (installed / name).read_text() == "user data"

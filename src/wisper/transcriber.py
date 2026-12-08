@@ -4,7 +4,6 @@ import logging
 from pathlib import Path
 
 import numpy as np
-import sherpa_onnx
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +15,8 @@ class Transcriber:
     default checkpoint) when Nova is paused, and rebuild it on resume without
     creating a new Transcriber.
     """
+
+    backend = "parakeet"
 
     def __init__(self, model_dir: str, device: str = "cpu") -> None:
         self._dir = Path(model_dir)
@@ -45,6 +46,16 @@ class Transcriber:
 
     @staticmethod
     def _build(model_dir: Path, provider: str) -> sherpa_onnx.OfflineRecognizer:
+        # Load the bundled runtime before Windows can resolve its older system DLL.
+        import ctypes
+        import importlib.util
+        import sys
+        if sys.platform == "win32":
+            spec = importlib.util.find_spec("sherpa_onnx")
+            dll = Path(spec.origin).parent / "lib" / "onnxruntime.dll" if spec and spec.origin else None
+            if dll and dll.exists():
+                ctypes.CDLL(str(dll))
+        import sherpa_onnx
         return sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(model_dir / "encoder.int8.onnx"),
             decoder=str(model_dir / "decoder.int8.onnx"),
@@ -70,3 +81,25 @@ class Transcriber:
         stream.accept_waveform(sample_rate, samples)
         self._recognizer.decode_stream(stream)
         return stream.result.text or ""
+
+
+def create_transcriber(cfg, root: Path):
+    from wisper.model_assets import validate_model
+
+    if cfg.backend == "cohere":
+        try:
+            from wisper.cohere_transcriber import CohereTranscriber
+            return CohereTranscriber(
+                str(cfg.selected_model_dir(root)), device=cfg.device, language=cfg.language,
+                transcript_mode=cfg.transcript_mode, num_threads=cfg.num_threads, variant=cfg.cohere_model,
+            )
+        except Exception as exc:
+            if not cfg.fallback_to_parakeet:
+                raise
+            logger.warning("Cohere could not load: %s\nFalling back to local Parakeet.", exc)
+            try:
+                validate_model(root / cfg.model_dir, "parakeet")
+            except FileNotFoundError as fallback_error:
+                raise RuntimeError(f"Cohere failed: {exc}\nParakeet fallback unavailable: {fallback_error}") from exc
+    validate_model(root / cfg.model_dir, "parakeet")
+    return Transcriber(str(root / cfg.model_dir), device=cfg.device)

@@ -1,13 +1,19 @@
 """Build Nova: verify model, compile exe, assemble dist/.
 
 Usage:
-  uv run python scripts/build.py           # release build (no console window)
-  uv run python scripts/build.py --debug   # debug build (console window, shows errors)
+  uv run --extra cohere --extra dev python scripts/build.py
+  uv run --extra cohere --extra dev python scripts/build.py --debug
 """
 import shutil
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
+
+import yaml
+
+from wisper.config import load_config
+from wisper.model_assets import validate_model
 
 ROOT      = Path(__file__).resolve().parents[1]
 MODELS    = ROOT / "models"
@@ -16,13 +22,13 @@ CONFIG    = ROOT / "config.yaml"
 
 
 def _check_models() -> bool:
-    if not MODELS.exists():
-        print("ERROR: models/ directory not found.")
-        print("  Run first: uv run python scripts/download_model.py")
-        return False
-    if not list(MODELS.iterdir()):
-        print("ERROR: models/ directory is empty.")
-        print("  Run first: uv run python scripts/download_model.py")
+    try:
+        cfg = load_config(CONFIG)
+        validate_model(cfg.selected_model_dir(ROOT), cfg.backend, cfg.cohere_model)
+        if cfg.backend == "cohere":
+            from transformers import CohereAsrV2ForConditionalGeneration, CohereAsrV2Processor
+    except (OSError, ImportError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}")
         return False
     return True
 
@@ -33,28 +39,59 @@ def _compile(debug: bool) -> bool:
     spec = ROOT / ("NovaDebug.spec" if debug else "Nova.spec")
     print(f"Compiling with PyInstaller ({'debug' if debug else 'release'})...")
     result = subprocess.run(
-        ["uv", "run", "pyinstaller", "--clean", str(spec)],
+        [sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm",
+         "--distpath", str(ROOT / "build" / "package"), str(spec)],
         cwd=ROOT,
     )
     if result.returncode != 0:
         print("ERROR: PyInstaller failed.")
         return False
+    name = "NovaDebug" if debug else "Nova"
+    # Build in a staging folder so PyInstaller never deletes existing notes/models.
+    internal = DIST / name / "_internal"
+    if internal.exists():
+        # Old DLLs and package metadata must not survive a runtime upgrade.
+        shutil.rmtree(internal)
+    shutil.copytree(ROOT / "build" / "package" / name, DIST / name, dirs_exist_ok=True)
     return True
 
 
 def _copy_models(debug: bool) -> None:
-    dest = DIST / "models"
+    cfg = load_config(CONFIG)
+    dest = DIST / ("NovaDebug" if debug else "Nova") / "models"
+    if MODELS.exists():
+        print(f"Copying installed models -> {dest} ...")
+        shutil.copytree(MODELS, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".cache", "*.incomplete", "*.tar.bz2"))
+    # Also support model paths outside the project; make the built config portable.
+    for source in (cfg.selected_model_dir(ROOT), ROOT / cfg.model_dir):
+        if source.is_dir() and source.resolve().parent != MODELS.resolve():
+            shutil.copytree(source, dest / source.name, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".cache"))
+
+
+def _migrate_single_file_data(debug: bool) -> None:
+    # The old single-file build kept user data next to dist/Nova.exe: copy it once.
+    folder = DIST / ("NovaDebug" if debug else "Nova")
+    for name in ("notes.json", "launcher.json", "config.yaml"):
+        if (DIST / name).is_file() and not (folder / name).exists():
+            shutil.copy2(DIST / name, folder / name)
+            print(f"Migrated {name} from the previous single-file build")
+
+
+def _copy_config(debug: bool) -> None:
+    cfg = load_config(CONFIG)
+    data = asdict(cfg)
+    data["model_dir"] = "models/" + Path(cfg.model_dir).name
+    if cfg.backend == "cohere" and cfg.cohere_model_dir:
+        data["cohere_model_dir"] = "models/" + cfg.selected_model_dir(ROOT).name
+    dest = DIST / ("NovaDebug" if debug else "Nova") / "config.yaml"
     if dest.exists():
-        print("Removing old dist/models/ ...")
-        shutil.rmtree(dest)
-    print("Copying models/ -> dist/models/ ...")
-    shutil.copytree(MODELS, dest)
-
-
-def _copy_config() -> None:
-    dest = DIST / "config.yaml"
-    shutil.copy2(CONFIG, dest)
-    print("config.yaml copied to dist/")
+        shutil.copy2(dest, dest.with_suffix(".yaml.bak"))
+        # Keep the user's settings (e.g. the model picked in the tray); only add new keys.
+        previous = yaml.safe_load(dest.read_text(encoding="utf-8"))
+        if isinstance(previous, dict):
+            data.update(previous)
+    dest.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    print(f"Config written to {dest}")
 
 
 def main() -> int:
@@ -68,13 +105,15 @@ def main() -> int:
         return 1
 
     _copy_models(debug)
-    _copy_config()
+    _migrate_single_file_data(debug)
+    _copy_config(debug)
 
     exe_name = "NovaDebug.exe" if debug else "Nova.exe"
     print(f"\nBuild complete!")
-    print(f"  Executable : {DIST / exe_name}")
-    print(f"  Models     : {DIST / 'models'}")
-    print(f"  Config     : {DIST / 'config.yaml'}")
+    folder = DIST / ("NovaDebug" if debug else "Nova")
+    print(f"  Executable : {folder / exe_name}")
+    print(f"  Models     : {folder / 'models'}")
+    print(f"  Config     : {folder / 'config.yaml'}")
     if debug:
         print("\n  [DEBUG] A console window will open — errors will be visible.")
     return 0

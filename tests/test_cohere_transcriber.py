@@ -1,0 +1,112 @@
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+import sys
+
+import numpy as np
+import pytest
+
+from wisper.cohere_transcriber import CohereTranscriber
+from wisper.config import Config
+from wisper.model_assets import COHERE_FILES, PARAKEET_FILES, validate_model
+from wisper.transcriber import create_transcriber
+
+
+def model_files(path, names):
+    for name in names:
+        p = path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"fixture")
+
+
+def test_missing_checkpoint_gives_explicit_download_command(tmp_path):
+    with pytest.raises(FileNotFoundError, match="download_model.py --model nano"):
+        CohereTranscriber(str(tmp_path))
+
+
+def test_empty_weight_is_not_a_valid_model(tmp_path):
+    model_files(tmp_path, COHERE_FILES)
+    (tmp_path / "model.safetensors").write_bytes(b"")
+    with pytest.raises(FileNotFoundError, match="model.safetensors"):
+        validate_model(tmp_path, "cohere")
+
+
+@pytest.mark.parametrize("device,cuda,bf16,expected_device,expected_dtype", [
+    ("cpu", False, False, "cpu", "float32"),
+    ("cuda", False, False, "cpu", "float32"),
+    ("cuda", True, True, "cuda", "bfloat16"),
+    ("cuda", True, False, "cuda", "float32"),
+])
+def test_local_clean_french_inference_and_reload(
+    tmp_path, monkeypatch, device, cuda, bf16, expected_device, expected_dtype,
+):
+    model_files(tmp_path, COHERE_FILES)
+    torch = MagicMock()
+    torch.cuda.is_available.return_value = cuda
+    torch.cuda.is_bf16_supported.return_value = bf16
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    model = MagicMock(device="cpu", dtype="fp32")
+    model.to.return_value = model
+    model.eval.return_value = model
+    processor = MagicMock()
+    inputs = {"input_features": object(), "audio_chunk_index": [(0, None)]}
+    processor.apply_transcription_request.return_value.to.return_value = inputs
+    processor.decode.return_value = [" Bonjour. "]
+    Model = MagicMock()
+    Model.from_pretrained.return_value = model
+    Processor = MagicMock()
+    Processor.from_pretrained.return_value = processor
+    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(
+        CohereAsrV2ForConditionalGeneration=Model, CohereAsrV2Processor=Processor))
+
+    t = CohereTranscriber(str(tmp_path), device=device)
+    assert Model.from_pretrained.call_args.kwargs["local_files_only"] is True
+    assert Model.from_pretrained.call_args.kwargs["use_kernels"] is False
+    assert Model.from_pretrained.call_args.kwargs["attn_implementation"] == "sdpa"
+    assert Model.from_pretrained.call_args.kwargs["dtype"] == getattr(torch, expected_dtype)
+    model.to.assert_called_once_with(expected_device)
+    assert Processor.from_pretrained.call_args.kwargs["local_files_only"] is True
+    assert t.transcribe(np.ones(16000, dtype=np.float32)) == "Bonjour."
+    assert processor.apply_transcription_request.call_args.kwargs == dict(language="fr", transcript_mode="clean")
+    assert processor.decode.call_args.kwargs["audio_chunk_index"] == [(0, None)]
+    t.load()
+    assert Model.from_pretrained.call_count == 1
+    with pytest.raises(ValueError, match="16000"):
+        t.transcribe(np.ones(44100), 44100)
+    for samples in (np.ones((16000, 2)), np.full(16000, np.nan)):
+        with pytest.raises(ValueError, match="mono"):
+            t.transcribe(samples)
+    for samples in (np.ones(0), np.ones(100), np.zeros(16000)):
+        assert t.transcribe(samples) == ""
+    assert model.generate.call_count == 1
+    t.unload()
+    assert not t.loaded
+    assert t.transcribe(np.ones(16000)) == ""
+    t.load()
+    assert t.loaded
+    assert Model.from_pretrained.call_count == 2
+
+
+def test_fallback_is_local_and_can_be_disabled(tmp_path, monkeypatch, caplog):
+    model_files(tmp_path / Config().model_dir, PARAKEET_FILES)
+    fake = MagicMock()
+    monkeypatch.setattr("wisper.transcriber.Transcriber", fake)
+    create_transcriber(Config(backend="cohere"), tmp_path)
+    assert fake.call_count == 1
+    assert "Falling back to local Parakeet" in caplog.text
+    with pytest.raises(FileNotFoundError):
+        create_transcriber(Config(backend="cohere", fallback_to_parakeet=False), tmp_path)
+    assert fake.call_count == 1
+
+
+def test_checkpoint_decoder_error_uses_fallback(tmp_path, monkeypatch):
+    class CheckpointError(Exception):
+        pass
+
+    model_files(tmp_path / Config().model_dir, PARAKEET_FILES)
+    cohere = MagicMock(side_effect=CheckpointError("corrupt checkpoint"))
+    parakeet = MagicMock()
+    monkeypatch.setattr("wisper.cohere_transcriber.CohereTranscriber", cohere)
+    monkeypatch.setattr("wisper.transcriber.Transcriber", parakeet)
+    assert create_transcriber(Config(backend="cohere"), tmp_path) is parakeet.return_value
+    with pytest.raises(CheckpointError, match="corrupt checkpoint"):
+        create_transcriber(Config(backend="cohere", fallback_to_parakeet=False), tmp_path)

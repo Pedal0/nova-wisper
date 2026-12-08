@@ -1,5 +1,7 @@
 # tests/test_orchestrator.py
 import numpy as np
+import threading
+import pytest
 
 from wisper.orchestrator import Orchestrator
 
@@ -113,6 +115,20 @@ def test_silence_bounded_chunk_is_buffered_not_typed():
     assert o._offset > 0               # audio du chunk retiré de la fenêtre
 
 
+def test_quiet_speech_is_previewed_until_an_actual_pause():
+    o = make_orch()
+    rng = np.random.default_rng(8)
+    o.audio._buf = (rng.standard_normal(32000) * 0.003).astype(np.float32)
+    o._tick_partial()
+    assert o._offset == 0
+    assert o._committed == ""
+    assert o.overlay.texts
+    o.audio._buf = np.concatenate([o.audio._buf, np.zeros(12800, dtype=np.float32)])
+    o._tick_partial()
+    assert o._offset == len(o.audio._buf)
+    assert o._committed == "bonjour ceci est un test"
+
+
 def test_release_types_chunks_plus_tail_in_one_shot():
     extra = np.ones(16000, dtype=np.float32)  # 1s de parole après le chunk
     o = make_rt_orch(extra_tail=extra)
@@ -174,3 +190,127 @@ def test_realtime_disabled_keeps_single_final_injection():
     assert o.injector.typed == []
     o.on_release()
     assert o.injector.typed == ["bonjour tout le monde"]
+
+
+def test_no_preview_still_commits_phrases_at_silence():
+    o = make_rt_orch()
+    o.live_preview = False
+    o._tick_partial()
+    o.on_release()
+    assert o.injector.typed == ["bonjour tout le monde"]
+
+
+def test_slow_preview_finishes_before_final_decode_and_new_capture():
+    o = make_orch()
+    entered, finish, stopped = threading.Event(), threading.Event(), threading.Event()
+    calls = []
+    o.audio._buf = np.ones(16000, dtype=np.float32)
+    stop = o.audio.stop
+
+    def stop_audio():
+        result = stop()
+        stopped.set()
+        return result
+
+    def decode(samples, sample_rate=16000):
+        calls.append(len(samples))
+        if len(calls) == 1:
+            entered.set()
+            assert finish.wait(5)
+        return "bonjour"
+
+    o.audio.stop = stop_audio
+    o.transcriber.transcribe = decode
+    o.on_press()
+    release = threading.Thread(target=o.on_release)
+    try:
+        assert entered.wait(5)
+        release.start()
+        assert stopped.wait(5), "microphone must stop before waiting for inference"
+        o.on_press()  # must not reset state during finalization
+        assert not o.audio.started
+        assert len(calls) == 1
+    finally:
+        finish.set()
+        if release.ident:
+            release.join(5)
+        o.cancel()
+    assert not release.is_alive()
+    assert calls == [16000, 16000]
+    assert o.injector.typed == ["bonjour"]
+
+
+def test_cancel_stops_microphone_without_injecting():
+    o = make_orch()
+    o.on_press()
+    o.cancel()
+    o.on_release()
+    assert not o.audio.started
+    assert o.overlay.hidden
+    assert o.injector.typed == []
+
+
+def test_dictation_hud_hides_before_launcher_shows_its_status():
+    o = make_rt_orch(text="nova ouvre le navigateur")
+
+    def launch(text):
+        assert o.overlay.hidden
+        o.overlay.hidden = False  # the launcher displays its own status message
+
+    o.app_callback = launch
+    o.on_release()
+    assert not o.overlay.hidden
+
+
+def test_cancel_during_final_decode_discards_text_and_can_resume():
+    o = make_orch()
+    entered, finish = threading.Event(), threading.Event()
+
+    def decode(samples):
+        entered.set()
+        assert finish.wait(5)
+        return "must be discarded"
+
+    o.transcriber.transcribe = decode
+    o.on_press()
+    release = threading.Thread(target=o.on_release)
+    cancel = threading.Thread(target=o.cancel)
+    release.start()
+    try:
+        assert entered.wait(5)
+        cancel.start()
+        assert o._cancelled.wait(5)
+    finally:
+        finish.set()
+        release.join(5)
+        if cancel.ident:
+            cancel.join(5)
+    assert not release.is_alive() and not cancel.is_alive()
+    assert o.injector.typed == []
+    assert o.overlay.hidden
+    o.transcriber = FakeTranscriber()
+    o.on_press()
+    o.on_release()
+    assert o.injector.typed == ["bonjour ceci est un test"]
+
+
+def test_disabled_preview_does_not_decode_unfinished_speech():
+    o = make_orch()
+    o.live_preview = False
+    o.audio._buf = np.ones(16000, dtype=np.float32)
+    o._tick_partial()
+    assert o.overlay.texts == []
+
+
+def test_decode_error_cleans_up_and_allows_next_dictation():
+    o = make_orch()
+    o.transcriber.transcribe = lambda _: (_ for _ in ()).throw(RuntimeError("decode failed"))
+    o.on_press()
+    with pytest.raises(RuntimeError, match="decode failed"):
+        o.on_release()
+    assert o.overlay.hidden
+    assert not o.audio.started
+    o.transcriber = FakeTranscriber()
+    o.on_press()
+    o.on_release()
+    assert len(o.injector.typed) == 1

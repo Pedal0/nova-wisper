@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Debug build: same as Nova.spec but with a visible console window.
-# Use: uv run python scripts/build.py --debug
+# Use: uv run --extra cohere --extra dev python scripts/build.py --debug
 from PyInstaller.utils.hooks import collect_all
 
 datas = [('config.yaml', '.')]
@@ -12,11 +12,11 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 a = Analysis(
     ['src\\wisper\\app.py'],
-    pathex=[],
+    pathex=['src'],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    hookspath=[],
+    hookspath=['hooks'],
     hooksconfig={},
     runtime_hooks=['hooks/rthook_ort.py'],
     excludes=[],
@@ -28,14 +28,13 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name='NovaDebug',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=True,
@@ -46,3 +45,4 @@ exe = EXE(
     entitlements_file=None,
     icon=['assets\\nova.ico'],
 )
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='NovaDebug')

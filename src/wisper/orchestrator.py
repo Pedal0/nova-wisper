@@ -39,7 +39,7 @@ class Orchestrator:
         transcriber,
         overlay,
         injector,
-        partial_interval_sec: float = 0.7,
+        partial_interval_sec: float = 2.0,
         inject_min_chars: int = 1,
         note_callback: Callable[[str | None], None] | None = None,
         app_callback: Callable[[str], None] | None = None,
@@ -48,6 +48,7 @@ class Orchestrator:
         silence_threshold: float = 0.01,
         max_chunk_sec: float = 12.0,
         sample_rate: int = 16000,
+        live_preview: bool = True,
     ) -> None:
         self.audio = audio
         self.transcriber = transcriber
@@ -62,6 +63,9 @@ class Orchestrator:
         self.silence_threshold = silence_threshold
         self.max_chunk_sec = max_chunk_sec
         self.sample_rate = sample_rate
+        self.live_preview = live_preview
+        self._lifecycle_lock = threading.Lock()
+        self._cancelled = threading.Event()
         self._capturing = False
         self._partial_stop = threading.Event()
         self._partial_thread: threading.Thread | None = None
@@ -70,17 +74,24 @@ class Orchestrator:
         self._last_partial = ""
 
     def on_press(self) -> None:
-        if self._capturing:
+        # A previous release may still be decoding on the hotkey callback thread.
+        if not self._lifecycle_lock.acquire(blocking=False):
             return
-        self._capturing = True
-        self._offset = 0
-        self._committed = ""
-        self._last_partial = ""
-        self.audio.start()
-        self.overlay.show()
-        self._partial_stop.clear()
-        self._partial_thread = threading.Thread(target=self._partial_loop, daemon=True)
-        self._partial_thread.start()
+        try:
+            if self._capturing:
+                return
+            self._cancelled.clear()
+            self._offset = 0
+            self._committed = ""
+            self._last_partial = ""
+            self.audio.start()
+            self._capturing = True
+            self.overlay.show()
+            self._partial_stop.clear()
+            self._partial_thread = threading.Thread(target=self._partial_loop, daemon=True)
+            self._partial_thread.start()
+        finally:
+            self._lifecycle_lock.release()
 
     def _partial_loop(self) -> None:
         while not self._partial_stop.wait(self.partial_interval_sec):
@@ -103,9 +114,11 @@ class Orchestrator:
 
         if self.realtime_typing:
             n_sil = int(self.sample_rate * self.silence_sec)
+            # Quiet speech must not be mistaken for a pause by the absolute ceiling.
+            silence_level = min(self.silence_threshold, float(np.sqrt(np.mean(seg ** 2))) * 0.1)
             if (
                 seg.size > n_sil + self.sample_rate // 2
-                and float(np.sqrt(np.mean(seg[-n_sil:] ** 2))) < self.silence_threshold
+                and float(np.sqrt(np.mean(seg[-n_sil:] ** 2))) <= silence_level
             ):
                 self._commit_chunk(seg, seg.size)
                 return
@@ -117,6 +130,8 @@ class Orchestrator:
                 self._commit_chunk(seg, self._quietest_split(seg))
                 return
 
+        if not self.live_preview:
+            return
         text = self.transcriber.transcribe(seg)
         if text and text != self._last_partial:
             self._last_partial = text
@@ -128,7 +143,7 @@ class Orchestrator:
         self._offset += split
         if text:
             self._committed += (" " if self._committed else "") + text
-            logger.info("Chunk buffered: %r", text)
+            logger.debug("Chunk buffered: %r", text)
             self._last_partial = ""
             self.overlay.update(self._committed)
 
@@ -155,21 +170,49 @@ class Orchestrator:
         return best
 
     def on_release(self) -> None:
-        if not self._capturing:
-            return
-        self._capturing = False
-        self._partial_stop.set()
+        with self._lifecycle_lock:
+            if not self._capturing:
+                return
+            self._capturing = False
+            self._partial_stop.set()
+            try:
+                # Stop the microphone immediately, not after a slow model finishes.
+                samples = self.audio.stop()
+                self._join_partial()
+                if self._cancelled.is_set():
+                    return
+                self.overlay.update("Transcription...")
+                tail = self.transcriber.transcribe(samples[self._offset:]).strip()
+                full = self._committed + (" " if self._committed and tail else "") + tail
+            except Exception:
+                logger.exception("Final transcription failed; no text injected")
+                raise
+            finally:
+                self._join_partial()
+                self.overlay.hide()
+            if not self._cancelled.is_set():
+                self._route(full)
+
+    def _join_partial(self) -> None:
         if self._partial_thread is not None:
-            self._partial_thread.join(timeout=2.0)
+            # Never race a preview with final decoding or model unload.
+            self._partial_thread.join()
             self._partial_thread = None
 
-        samples = self.audio.stop()
-        tail = self.transcriber.transcribe(samples[self._offset:]).strip()
-        self.overlay.hide()
+    def cancel(self) -> None:
+        """Stop capture/decoding before pausing or quitting; discard pending text."""
+        self._cancelled.set()
+        self._partial_stop.set()
+        with self._lifecycle_lock:
+            try:
+                if self._capturing:
+                    self._capturing = False
+                    self.audio.stop()
+            finally:
+                self._join_partial()
+                self.overlay.hide()
 
-        # Buffered chunks + final tail = the whole utterance, injected (or
-        # routed) in one clean shot.
-        full = self._committed + (" " if self._committed and tail else "") + tail
+    def _route(self, full: str) -> None:
 
         # ── Command routing ────────────────────────────────────────────────────
         # Strip trailing punctuation: the ASR often appends "." or "," at the
@@ -184,18 +227,18 @@ class Orchestrator:
             m = _NOTE_RE.match(cleaned)
             if m is not None:
                 content = (m.group(1) or "").strip() or None
-                logger.info("Note trigger: %r", content)
+                logger.debug("Note trigger: %r", content)
                 self.note_callback(content)
                 return
 
         # 2. App launcher trigger — any other "nova …" phrase.
         if self.app_callback and _NOVA_PREFIX_RE.match(cleaned):
-            logger.info("App launcher trigger: %r", full)
+            logger.debug("App launcher trigger: %r", full)
             self.app_callback(full)
             return
 
         if len(full) >= self.inject_min_chars:
-            logger.info("Injecting: %r", full)
+            logger.debug("Injecting: %r", full)
             self.injector.type(full)
         else:
             logger.info("Empty/short transcription, nothing injected.")

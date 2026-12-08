@@ -10,3 +10,5 @@ notes.json
 launcher.json
 nova.log*
 nova-engine.log*
+nova-ui.log*
+ui/target/

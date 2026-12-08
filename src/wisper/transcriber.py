@@ -8,6 +8,20 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 
+def load_sherpa():
+    # Preload only when inference needs it, ahead of Windows' older system DLL.
+    import ctypes
+    import importlib.util
+    import sys
+    if sys.platform == "win32":
+        spec = importlib.util.find_spec("sherpa_onnx")
+        dll = Path(spec.origin).parent / "lib" / "onnxruntime.dll" if spec and spec.origin else None
+        if dll and dll.exists():
+            ctypes.CDLL(str(dll))
+    import sherpa_onnx
+    return sherpa_onnx
+
+
 class Transcriber:
     """Wraps sherpa-onnx + Parakeet-TDT.
 
@@ -46,16 +60,7 @@ class Transcriber:
 
     @staticmethod
     def _build(model_dir: Path, provider: str) -> sherpa_onnx.OfflineRecognizer:
-        # Load the bundled runtime before Windows can resolve its older system DLL.
-        import ctypes
-        import importlib.util
-        import sys
-        if sys.platform == "win32":
-            spec = importlib.util.find_spec("sherpa_onnx")
-            dll = Path(spec.origin).parent / "lib" / "onnxruntime.dll" if spec and spec.origin else None
-            if dll and dll.exists():
-                ctypes.CDLL(str(dll))
-        import sherpa_onnx
+        sherpa_onnx = load_sherpa()
         return sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(model_dir / "encoder.int8.onnx"),
             decoder=str(model_dir / "decoder.int8.onnx"),

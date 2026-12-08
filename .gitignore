@@ -10,3 +10,4 @@ notes.json
 launcher.json
 nova.log*
 nova-engine.log*
+*.dpapi

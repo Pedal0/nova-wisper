@@ -2,10 +2,12 @@
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata, is_module_satisfies
 
 if is_module_satisfies("transformers"):
-    datas = collect_data_files("transformers", include_py_files=True)
+    datas = collect_data_files("transformers", include_py_files=True, excludes=["**/modular_*.py"])
     # Imported by Transformers even when downloadable Hub kernels are disabled.
     datas += collect_data_files("kernels")
     datas += copy_metadata("transformers", recursive=True)
-    hiddenimports = collect_submodules("transformers.models.cohere_asr_v2")
-    hiddenimports += collect_submodules("transformers.models.cohere_asr")
-    hiddenimports += ["transformers.tokenization_utils_tokenizers", "librosa"]
+    # Modular files generate the runtime classes; they are not inference dependencies.
+    runtime_module = lambda name: ".modular_" not in name
+    hiddenimports = collect_submodules("transformers.models.cohere_asr_v2", filter=runtime_module)
+    hiddenimports += collect_submodules("transformers.models.cohere_asr", filter=runtime_module)
+    hiddenimports += ["transformers.tokenization_utils_tokenizers"]

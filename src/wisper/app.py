@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import multiprocessing as mp
+
+if __name__ == "__main__":
+    mp.freeze_support()
+
 import logging
 import argparse
-import multiprocessing as mp
 import sys
 import threading
 from dataclasses import replace
@@ -44,23 +48,22 @@ def _root() -> Path:
 
 
 def main() -> int:
-    # The frozen engine child re-runs this exe: let it branch off before anything else.
     mp.freeze_support()
     parser = argparse.ArgumentParser(description="Nova local dictation")
-    parser.add_argument("--check-audio", type=Path, help="Transcribe a local 16 kHz mono PCM16 WAV and exit (no microphone)")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--check-audio", type=Path, help="Transcribe a local 16 kHz mono PCM16 WAV and exit (no microphone)")
+    checks.add_argument("--check-meeting", type=Path, help="Process an existing local meeting folder and exit (no microphone)")
     args = parser.parse_args()
     cfg_path = _root() / "config.yaml"
     try:
         setup_logging(path=_root() / "nova.log")
         cfg = load_config(cfg_path) if cfg_path.exists() else Config()
         logging.getLogger().setLevel(cfg.log_level)
-        logger.info("Loading %s (%s)...", _model_key(cfg), cfg.device)
-        # The model lives in a child process: pausing ends it and returns all its RAM.
+        logger.info("Dictation configured: %s/%s (%s)", cfg.backend, cfg.cohere_model, cfg.device)
         transcriber = ModelProcess(cfg, _root())
-        transcriber.load()
     except Exception as exc:
         logger.exception("Nova could not start")
-        if getattr(sys, "frozen", False) and not args.check_audio:
+        if getattr(sys, "frozen", False) and not args.check_audio and not args.check_meeting:
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, str(exc), "Nova - startup error", 0x10)
         return 1
@@ -72,14 +75,31 @@ def main() -> int:
                 if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
                     raise ValueError("--check-audio needs a 16 kHz mono PCM16 WAV")
                 samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
-            logger.info("Audio check (%s): %s", transcriber.backend, transcriber.transcribe(samples))
+            text = transcriber.transcribe(samples)
+            logger.info("Audio check (%s): %s", transcriber.backend, text)
             return 0
         except Exception:
             logger.exception("Audio check failed")
             return 1
         finally:
             transcriber.unload()
-    audio = AudioCapture(sample_rate=16000)
+    # Only one owner may recover/write the user's meeting documents.
+    from wisper.instance import acquire_instance
+    instance = acquire_instance()
+    if instance is None:
+        return 1 if args.check_meeting else 0
+    if args.check_meeting:
+        from wisper.meeting_store import read_meeting
+        from wisper.meeting_worker import run_meeting
+        context = mp.get_context("spawn")
+        process = context.Process(target=run_meeting, args=(args.check_meeting.resolve(), _root(), cfg, context.Event()))
+        process.start()
+        process.join()
+        state = read_meeting(args.check_meeting / "meeting.json")["state"]
+        logger.info("Meeting check: %s", state)
+        instance.close()
+        return 0 if process.exitcode == 0 and state == "ready" else 1
+    audio = AudioCapture(sample_rate=16000, device=cfg.microphone_device)
     injector = TextInjector()
     overlay = OverlayHUD(width=cfg.overlay_width)
 
@@ -114,23 +134,30 @@ def main() -> int:
 
     listening = True
     paused = False
-    # Serializes pause, resume, model switch and quit so only one engine is ever alive.
-    engine_lock = threading.Lock()
+    meeting_active = False
+    quitting = False
+    resource_lock = threading.RLock()
 
     def guarded_press() -> None:
-        # Never wait here: the key could be released before a model load finishes.
-        if not engine_lock.acquire(blocking=False):
-            overlay.flash("Loading model...", duration_ms=1500)
+        # Never queue a press behind a model switch: its release may have already arrived.
+        if not resource_lock.acquire(blocking=False):
             return
         try:
-            if listening and not paused:
-                transcriber.resume()  # a failed decode disables the engine; it reloads on demand
+            if listening and not paused and not meeting_active and not quitting:
+                transcriber.resume()
                 orch.on_press()
         finally:
-            engine_lock.release()
+            resource_lock.release()
 
     def guarded_release() -> None:
-        orch.on_release()
+        try:
+            orch.on_release()
+            if transcriber.backend != transcriber.config.backend:
+                overlay.flash("Repli Parakeet actif", duration_ms=4000)
+        except Exception:
+            if not meeting_active and not paused and not quitting:
+                overlay.flash("Dictée indisponible · vérifier Paramètres", duration_ms=4000)
+            raise
 
     hotkey = HotkeyListener(cfg.hotkey, on_press=guarded_press, on_release=guarded_release)
 
@@ -138,9 +165,11 @@ def main() -> int:
 
     def on_toggle(state: bool) -> None:
         nonlocal listening
-        listening = state
-        if not state:
-            orch.cancel()
+        with resource_lock:
+            listening = state
+            if not state:
+                transcriber.unload()
+                orch.cancel()
         logger.info("Listening %s", "enabled" if state else "disabled")
 
     def announce_ready() -> None:
@@ -151,23 +180,34 @@ def main() -> int:
 
     def on_pause_toggle(want_paused: bool) -> None:
         nonlocal paused
-        with engine_lock:
-            if want_paused:
-                paused = True
-                # Ending the engine first also interrupts a decode in progress.
+        with resource_lock:
+            paused = want_paused
+            if paused:
                 transcriber.unload()
                 orch.cancel()
-                logger.info("Nova paused — engine process stopped, memory freed.")
-                overlay.flash("Nova paused", duration_ms=1500)
-            else:
-                overlay.flash("Nova resuming...", duration_ms=1500)
-                transcriber.load()
-                paused = False
-                logger.info("Nova resumed (%s).", transcriber.backend)
-                announce_ready()
+            elif not meeting_active and not quitting:
+                transcriber.resume()
+            overlay.flash("Nova en pause" if paused else "Nova prête", duration_ms=1500)
+
+    def resources(acquire: bool) -> None:
+        nonlocal meeting_active
+        with resource_lock:
+            if acquire and quitting:
+                raise InterruptedError("Nova se ferme")
+            meeting_active = acquire
+            if acquire:
+                transcriber.unload()
+                orch.cancel()
+            elif not paused and not quitting:
+                transcriber.resume()
+
+    def apply_config(value):
+        nonlocal cfg
+        cfg = value
+        logging.getLogger().setLevel(cfg.log_level)
 
     def model_available(key: str) -> bool:
-        target = _model_config(transcriber.config, key)
+        target = _model_config(cfg, key)
         try:
             validate_model(target.selected_model_dir(_root()), target.backend, target.cohere_model)
             return True
@@ -175,18 +215,20 @@ def main() -> int:
             return False
 
     def on_model(key: str) -> None:
-        with engine_lock:
-            new = _model_config(transcriber.config, key)
+        with resource_lock:
+            if quitting:
+                return
+            new = _model_config(cfg, key)
             if new == transcriber.config and (paused or transcriber.loaded):
                 return
             save_settings(cfg_path, backend=new.backend, cohere_model=new.cohere_model)
-            # Set the config before stopping the old engine so any reload uses the new model.
+            apply_config(new)
             transcriber.config, transcriber.backend = new, new.backend
             transcriber.unload()
             orch.cancel()
             logger.info("Model switched to %s (saved).", key)
-            if paused:
-                overlay.flash("Model saved — loads on resume", duration_ms=2000)
+            if paused or not listening or meeting_active:
+                overlay.flash("Model saved — loads on next dictation", duration_ms=2000)
                 return
             overlay.flash("Loading model...", duration_ms=60000)
             try:
@@ -197,15 +239,43 @@ def main() -> int:
             announce_ready()
 
     def on_quit() -> None:
-        nonlocal paused
-        paused = True
-        hotkey.stop()
-        transcriber.unload()
-        orch.cancel()
-        overlay.close()
+        def begin():
+            nonlocal quitting
+            if quitting:
+                return
+            meetings_manager.save_pending()
+            quitting = True
+            def finish():
+                try:
+                    hotkey.stop()
+                    transcriber.unload()
+                    with resource_lock:
+                        # A concurrent model switch may have been starting as quit interrupted it.
+                        transcriber.unload()
+                        orch.cancel()
+                    meetings_manager.close()
+                    tray.stop()
+                    overlay.close()
+                except Exception as exc:
+                    logger.exception("Could not finalize Nova shutdown")
+                    def failed(error=exc):
+                        nonlocal quitting
+                        from tkinter import messagebox
+                        quitting = False
+                        messagebox.showerror("Fermeture de Nova", f"Finalisation impossible : {error}\nRéessayer Quitter après avoir vérifié le disque.", parent=overlay._root)
+                    overlay.schedule(failed)
+            threading.Thread(target=finish, daemon=False).start()
+        overlay.schedule(begin)
 
     # Startup toggle targets the packaged exe (frozen: itself; dev: dist build).
     exe = Path(sys.executable) if getattr(sys, "frozen", False) else _root() / "dist" / "Nova" / "Nova.exe"
+    overlay.create_window()
+    from wisper.meetings import MeetingManager
+    from wisper.settings import SettingsWindow
+    meetings_manager = MeetingManager(overlay.schedule, overlay._root, _root(), lambda: cfg, resources,
+                                     on_change=lambda: tray.refresh())
+    settings = SettingsWindow(overlay.schedule, cfg_path, lambda: cfg, apply_config, _root(),
+                              notes.open_window, launcher.open_window, f'"{exe}"' if exe.exists() else None)
     tray = TrayApp(
         on_toggle=on_toggle,
         on_quit=on_quit,
@@ -217,8 +287,12 @@ def main() -> int:
         current_model=lambda: _model_key(transcriber.config),
         model_available=model_available,
         on_model=on_model,
+        on_settings=settings.open_window,
+        on_meetings=meetings_manager.open_window,
+        on_record=meetings_manager.toggle_recording,
+        is_recording=lambda: meetings_manager.recording,
+        is_meeting_busy=lambda: meetings_manager.busy,
     )
-    overlay.create_window()
 
     def _start_background() -> None:
         hotkey.start()
@@ -231,6 +305,7 @@ def main() -> int:
     overlay.start()
     hotkey.stop()
     transcriber.unload()
+    instance.close()
     return 0
 
 

@@ -5,20 +5,22 @@
 Parakeet stays the default engine. Nano is an opt-in engine for live push-to-talk
 dictation, retaining the existing overlay, text injection, Notes, App Launcher and
 pause/resume workflow; Parakeet remains the local fallback. Transcribe 2.0 can be
-selected too, but it is slow on CPU.
+selected too, but it is slow on CPU. Transcribe 2.0 is also used by the separate
+[meeting recording and minutes workflow](meetings.md).
 
 ## Local setup
 
 ```powershell
-uv sync --extra cohere --extra dev
+uv sync --extra cohere --extra meetings --extra dev
 uv run --extra cohere python scripts/download_model.py --model nano
 uv run --extra cohere python scripts/download_model.py --model parakeet
-uv run --extra cohere python src/wisper/app.py
+uv run --extra cohere --extra meetings python src/wisper/app.py
 ```
 
 Pick the engine in the tray **Model** menu: the choice is saved to `config.yaml`
 (`backend` and `cohere_model`) and applied without restarting. Only downloaded
-models can be selected. To install the optional 2B model, run the downloader with
+models can be selected. During a meeting, pause or Listening OFF, the choice is
+saved and the engine loads on the next dictation. To install the optional 2B model, run the downloader with
 `--model 2.0`. Keep `cohere_model_dir: ""` to automatically use the matching folder.
 The legacy `model_dir` setting is the Parakeet path, including for fallback.
 
@@ -98,6 +100,10 @@ phrase commits; it does not disable previews (use `live_preview` for that).
 Silence detection caps the configured threshold at 10% of the current segment's
 RMS level, so low-volume speech is not repeatedly committed as silence.
 
+Committed audio frames are released before the next preview, rather than retained
+until key release. Only unprocessed audio stays buffered. With
+`realtime_typing: false`, the full recording is needed for the final decode.
+
 For short dictation, explicit `fr` avoids the model's documented language-detection
 weakness on clips shorter than four seconds. `language: auto` and
 `transcript_mode: verbatim` remain available. Clean mode removes disfluencies;
@@ -150,6 +156,30 @@ Parakeet's first score is inflated by “quinze cent trente-sept” versus “15
 These two clips do not establish a general quality ranking. Raw measurements
 are generated locally under `build/benchmark-*-fr*.json`.
 
+### Memory cleanup (2026-12-08)
+
+The pinned Cohere implementation accepts NumPy audio without librosa. Removing
+librosa also removes its unused Numba/LLVM and scikit-learn stack. Benchmarks now
+use SciPy for resampling; meetings declare SciPy explicitly. Sherpa's native
+runtime loads only when diarization or Parakeet inference needs it. Transformers'
+model-generation source modules are excluded from the Windows package.
+
+On the 9.96-second fixture, Nano FP32 still peaks at about **2,247 MiB** after
+cleanup: its weights dominate RAM. An isolated CPU FP16 experiment reached
+**1,338 MiB**, with the same text on this fixture, but decoding took **17.4 s**
+instead of **1.9 s**. FP32 remains the production default on this laptop.
+The experiment is not a general quality evaluation.
+
+The [audit report](audit-2026-12-08.md#comparatif-avant--après-nettoyage) records the
+before/after buffer, excerpt, interface and package measurements. The
+[architecture map](architecture.svg) shows the two inference processes and local
+versus API flows.
+
+For the lowest idle memory, **Pause** terminates the dictation model process;
+the next dictation reloads it. Meeting processing also terminates its worker when
+finished or cancelled. `meeting_model: nano` offers the existing lower-memory
+alternative to Transcribe 2.0 for meetings.
+
 Transcribe 2.0 produced the same short transcript as Nano. On the long clip it
 correctly recovered “immigrant à bec conique”, but still misspelled “Geospiza” and
 “conirostris”. Its warm decode was 4.4–4.9 times slower than Nano, approximately
@@ -180,7 +210,7 @@ feedback, not streaming text; Parakeet remains the faster CPU option.
 These measurements exclude real microphone/device latency and Windows typing time.
 
 **Pause memory:** inside one process, this PyTorch Windows build retains roughly
-2.1 GiB RSS after the model is released (benchmark below). Nova therefore runs the
+2.1 GiB RSS after the model is released (in-process benchmark). Nova therefore runs the
 engine in a child process: Pause and tray model switches end that process, which
 returns all of its memory to Windows. The UI process never imports PyTorch.
 In the in-process benchmark, Parakeet returns to approximately 63 MiB after unload.
@@ -205,7 +235,7 @@ nano  4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14
 ## Windows packaging
 
 ```powershell
-uv run --extra cohere --extra dev python scripts/build.py
+uv run --extra cohere --extra meetings --extra dev python scripts/build.py
 ```
 
 Run `dist/Nova/Nova.exe`. Keep `_internal`, `models` and `config.yaml` together.
@@ -214,14 +244,18 @@ uses a directory rather than extracting all dependencies from a single EXE each
 time. All installed models are copied (HF download caches excluded). The build
 checks the selected model instead of silently packaging a fallback-only setup.
 
-The reference Windows release was built with PyInstaller 6.22.3 and hooks
-2026.11 (required here for Python 3.14's embedded Tcl/Tk 9 resources). It occupies
+The initial dictation-only Windows release was built with PyInstaller 6.22.3 and hooks
+2026.11 (required here for Python 3.14's embedded Tcl/Tk 9 resources). It occupied
 6.30 GiB with all three downloaded models: 5.48 GiB of models, 0.74 GiB in
 `_internal`, and an 82 MiB executable. The full Transcribe 2.0 checkpoint accounts
 for approximately 4 GiB of that model storage; Nano remains the configured engine.
 The separate Parakeet-only debug package occupies 0.72 GiB.
 
-`nova.log` is rotated and records startup failures. The windowed executable also
+These are historical sizes before the meeting feature and cleanup; see the
+[audit report](audit-2026-12-08.md) for the cleaned package measurements.
+
+`nova.log` is rotated and records startup failures. If the installation folder
+is not writable, logging falls back to Nova's local data folder. The windowed executable also
 displays startup errors in a Windows dialog. Notes and launcher settings are
 stored next to the executable and preserved on rebuild. Dictation itself is
 local; the optional App Launcher retains its existing, separately configured LLM
@@ -235,7 +269,7 @@ dialog, so it can also be used from scripts.
 
 ### Validation scope
 
-- 110 automated tests passed with the locked environment, including real Parakeet
+- 149 automated tests passed with the locked environment, including real Parakeet
   inference, routing, cancellation, serialized decoding, model errors and build
   assembly that preserves user data.
 - The release executable transcribed the French WAV with Nano (fallback disabled)

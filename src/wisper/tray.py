@@ -37,10 +37,10 @@ def set_startup(cmd: str | None) -> None:
                 pass
 
 
-def _make_icon() -> Image.Image:
+def _make_icon(recording: bool = False) -> Image.Image:
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.ellipse((6, 6, 58, 58), fill=(80, 140, 255, 255))
+    d.ellipse((6, 6, 58, 58), fill=(220, 65, 65, 255) if recording else (80, 140, 255, 255))
     d.ellipse((22, 18, 42, 38), fill=(255, 255, 255, 210))
     return img
 
@@ -56,6 +56,11 @@ class TrayApp:
         on_launcher: Callable[[], None] | None = None,
         startup_cmd: str | None = None,
         on_pause_toggle: Callable[[bool], None] | None = None,
+        on_settings=None,
+        on_meetings=None,
+        on_record=None,
+        is_recording=lambda: False,
+        is_meeting_busy=lambda: False,
     ) -> None:
         self._on_toggle = on_toggle
         self._on_quit = on_quit
@@ -64,13 +69,22 @@ class TrayApp:
         self._listening = True
         self._paused = False
         self._pause_busy = False
+        self._is_recording = is_recording
 
         menu_items: list[pystray.MenuItem] = [
             pystray.MenuItem(
-                lambda item: "Listening: ON" if self._listening else "Listening: OFF",
+                lambda item: "Dictée suspendue · réunion" if is_meeting_busy() else "Listening: ON" if self._listening else "Listening: OFF",
                 self._toggle,
             ),
         ]
+        if on_settings:
+            menu_items.append(pystray.MenuItem("Paramètres", on_settings))
+        if on_record:
+            menu_items.append(pystray.MenuItem(
+                lambda item: "Arrêter l’enregistrement" if is_recording() else "Enregistrer une réunion",
+                on_record, enabled=lambda item: is_recording() or not is_meeting_busy()))
+        if on_meetings:
+            menu_items.append(pystray.MenuItem("Réunions enregistrées", on_meetings))
         if on_notes is not None:
             menu_items.append(pystray.MenuItem("Notes", on_notes))
         if on_launcher is not None:
@@ -81,7 +95,7 @@ class TrayApp:
                     lambda item: (
                         "Resuming..." if self._pause_busy and self._paused
                         else "Pausing..." if self._pause_busy
-                        else "Resume (reload models)" if self._paused
+                        else "Resume" if self._paused
                         else "Pause (unload model)"
                     ),
                     self._toggle_pause,
@@ -134,7 +148,15 @@ class TrayApp:
 
     def _quit(self) -> None:
         self._on_quit()
+
+    def stop(self) -> None:
         self._icon.stop()
 
     def run_detached(self) -> None:
         self._icon.run_detached()
+
+    def refresh(self) -> None:
+        recording = self._is_recording()
+        self._icon.icon = _make_icon(recording)
+        self._icon.title = "Nova — enregistrement en cours" if recording else "Nova voice dictation"
+        self._icon.update_menu()

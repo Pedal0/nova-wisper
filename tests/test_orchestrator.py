@@ -11,10 +11,10 @@ class FakeAudio:
         self.started = False
         self._buf = np.zeros(0, dtype=np.float32)
     def start(self): self.started = True
-    def snapshot(self): return self._buf
-    def stop(self):
+    def snapshot(self, start=0): return self._buf[start:]
+    def stop(self, start=0):
         self.started = False
-        return np.ones(16000, dtype=np.float32)  # 1s de "parole"
+        return np.ones(16000, dtype=np.float32)[start:]  # 1s de "parole"
 
 
 class FakeTranscriber:
@@ -68,7 +68,7 @@ def test_release_without_press_does_nothing():
 def test_empty_transcription_not_injected():
     o = make_orch()
     o.transcriber = FakeTranscriber()
-    o.audio.stop = lambda: np.zeros(0, dtype=np.float32)  # buffer vide
+    o.audio.stop = lambda start=0: np.zeros(0, dtype=np.float32)  # buffer vide
     o.on_press()
     o.on_release()
     assert o.injector.typed == []
@@ -89,10 +89,10 @@ def make_rt_orch(text="bonjour tout le monde", app_callback=None, extra_tail=Non
     stop_buf = np.concatenate([buf, extra_tail]) if extra_tail is not None else buf
 
     class Audio(FakeAudio):
-        def snapshot(self):
-            return buf
-        def stop(self):
-            return stop_buf
+        def snapshot(self, start=0):
+            return buf[start:]
+        def stop(self, start=0):
+            return stop_buf[start:]
 
     class Tr:
         def transcribe(self, samples, sample_rate=16000):
@@ -161,10 +161,10 @@ def test_long_speech_without_pause_is_force_split():
     speech[dip_at:dip_at + 8000] = 0.0  # respiration au milieu
 
     class Audio(FakeAudio):
-        def snapshot(self):
-            return speech
-        def stop(self):
-            return speech
+        def snapshot(self, start=0):
+            return speech[start:]
+        def stop(self, start=0):
+            return speech[start:]
 
     class Tr:
         def transcribe(self, samples, sample_rate=16000):
@@ -207,8 +207,8 @@ def test_slow_preview_finishes_before_final_decode_and_new_capture():
     o.audio._buf = np.ones(16000, dtype=np.float32)
     stop = o.audio.stop
 
-    def stop_audio():
-        result = stop()
+    def stop_audio(start=0):
+        result = stop(start)
         stopped.set()
         return result
 
@@ -238,6 +238,32 @@ def test_slow_preview_finishes_before_final_decode_and_new_capture():
     assert not release.is_alive()
     assert calls == [16000, 16000]
     assert o.injector.typed == ["bonjour"]
+
+
+def test_release_during_chunk_commit_does_not_duplicate_or_drop_audio():
+    o = make_rt_orch(extra_tail=np.ones(16000, dtype=np.float32))
+    entered, finish = threading.Event(), threading.Event()
+    lengths = []
+    def decode(samples):
+        lengths.append(len(samples))
+        if len(lengths) == 1:
+            entered.set()
+            assert finish.wait(5)
+        return "phrase"
+    o.transcriber.transcribe = decode
+    o._partial_thread = threading.Thread(target=o._tick_partial)
+    o._partial_thread.start()
+    release = threading.Thread(target=o.on_release)
+    try:
+        assert entered.wait(5)
+        release.start()
+        assert o._partial_stop.wait(5)
+    finally:
+        finish.set()
+        release.join(5)
+    assert not release.is_alive()
+    assert lengths == [len(speech_then_silence()), 16000]
+    assert o.injector.typed == ["phrase phrase"]
 
 
 def test_cancel_stops_microphone_without_injecting():
@@ -314,3 +340,27 @@ def test_decode_error_cleans_up_and_allows_next_dictation():
     o.on_press()
     o.on_release()
     assert len(o.injector.typed) == 1
+
+
+def test_partial_failure_stops_capture_without_waiting_for_key_release():
+    o = make_orch()
+    o.audio._buf = np.ones(16000, dtype=np.float32)
+    stopped = threading.Event()
+    calls = []
+    def decode(samples):
+        calls.append(len(samples))
+        raise RuntimeError("worker failed")
+    o.transcriber.transcribe = decode
+    o.overlay.hide = stopped.set
+    o.on_press()
+    try:
+        assert stopped.wait(5)
+        assert not o.audio.started and not o._capturing
+        assert calls == [16000] and not o.injector.typed
+        o.on_release()
+        o.transcriber = FakeTranscriber()
+        o.on_press()
+        o.on_release()
+        assert len(o.injector.typed) == 1
+    finally:
+        o.cancel()

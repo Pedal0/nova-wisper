@@ -1,12 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Debug build: same as Nova.spec but with a visible console window.
-# Use: uv run --extra cohere --extra dev python scripts/build.py --debug
+# Use: uv run --extra cohere --extra meetings --extra dev python scripts/build.py --debug
 from PyInstaller.utils.hooks import collect_all
 
 datas = [('config.yaml', '.')]
 binaries = []
 hiddenimports = ['wisper.overlay']
 tmp_ret = collect_all('sherpa_onnx')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+tmp_ret = collect_all('pyaudiowpatch')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
@@ -18,7 +20,6 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=['hooks'],
     hooksconfig={},
-    runtime_hooks=['hooks/rthook_ort.py'],
     excludes=[],
     noarchive=False,
     optimize=0,

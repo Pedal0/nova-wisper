@@ -64,7 +64,7 @@ class Orchestrator:
         self.max_chunk_sec = max_chunk_sec
         self.sample_rate = sample_rate
         self.live_preview = live_preview
-        self._lifecycle_lock = threading.Lock()
+        self._lifecycle_lock = threading.RLock()
         self._cancelled = threading.Event()
         self._capturing = False
         self._partial_stop = threading.Event()
@@ -99,6 +99,16 @@ class Orchestrator:
                 self._tick_partial()
             except Exception:
                 logger.exception("error in partial transcription loop")
+                self._cancelled.set()
+                self._partial_stop.set()
+                failed_thread = threading.current_thread()
+                def abort():
+                    with self._lifecycle_lock:
+                        # A release may already have cleaned up this capture.
+                        if self._partial_thread is failed_thread:
+                            self.cancel()
+                threading.Thread(target=abort, daemon=True).start()
+                return
 
     def _tick_partial(self) -> None:
         """One partial pass: either close a chunk, or refresh the preview.
@@ -108,7 +118,7 @@ class Orchestrator:
         short no matter how long the dictation runs.  Nothing is typed until
         the key is released; the overlay is the live preview.
         """
-        seg = self.audio.snapshot()[self._offset:]
+        seg = self.audio.snapshot(self._offset)
         if seg.size == 0:
             return
 
@@ -177,12 +187,13 @@ class Orchestrator:
             self._partial_stop.set()
             try:
                 # Stop the microphone immediately, not after a slow model finishes.
-                samples = self.audio.stop()
+                stopped_offset = self._offset
+                samples = self.audio.stop(stopped_offset)
                 self._join_partial()
                 if self._cancelled.is_set():
                     return
                 self.overlay.update("Transcription...")
-                tail = self.transcriber.transcribe(samples[self._offset:]).strip()
+                tail = self.transcriber.transcribe(samples[self._offset - stopped_offset:]).strip()
                 full = self._committed + (" " if self._committed and tail else "") + tail
             except Exception:
                 logger.exception("Final transcription failed; no text injected")

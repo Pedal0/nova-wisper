@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import multiprocessing as mp
+
+if __name__ == "__main__":
+    mp.freeze_support()
+
 import logging
 import argparse
 import sys
@@ -15,7 +20,7 @@ from wisper.logging_setup import setup_logging
 from wisper.notes import NoteManager
 from wisper.orchestrator import Orchestrator
 from wisper.overlay import OverlayHUD
-from wisper.transcriber import create_transcriber
+from wisper.model_process import ModelProcess
 
 logger = logging.getLogger(__name__)
 
@@ -28,19 +33,22 @@ def _root() -> Path:
 
 
 def main() -> int:
+    mp.freeze_support()
     parser = argparse.ArgumentParser(description="Nova local dictation")
-    parser.add_argument("--check-audio", type=Path, help="Transcribe a local 16 kHz mono PCM16 WAV and exit (no microphone)")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--check-audio", type=Path, help="Transcribe a local 16 kHz mono PCM16 WAV and exit (no microphone)")
+    checks.add_argument("--check-meeting", type=Path, help="Process an existing local meeting folder and exit (no microphone)")
     args = parser.parse_args()
     cfg_path = _root() / "config.yaml"
-    setup_logging(path=_root() / "nova.log")
     try:
+        setup_logging(path=_root() / "nova.log")
         cfg = load_config(cfg_path) if cfg_path.exists() else Config()
         logging.getLogger().setLevel(cfg.log_level)
-        logger.info("Loading %s/%s (%s)...", cfg.backend, cfg.cohere_model, cfg.device)
-        transcriber = create_transcriber(cfg, _root())
+        logger.info("Dictation configured: %s/%s (%s)", cfg.backend, cfg.cohere_model, cfg.device)
+        transcriber = ModelProcess(cfg, _root())
     except Exception as exc:
         logger.exception("Nova could not start")
-        if getattr(sys, "frozen", False) and not args.check_audio:
+        if getattr(sys, "frozen", False) and not args.check_audio and not args.check_meeting:
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, str(exc), "Nova - startup error", 0x10)
         return 1
@@ -52,14 +60,31 @@ def main() -> int:
                 if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
                     raise ValueError("--check-audio needs a 16 kHz mono PCM16 WAV")
                 samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
-            logger.info("Audio check (%s): %s", transcriber.backend, transcriber.transcribe(samples))
+            text = transcriber.transcribe(samples)
+            logger.info("Audio check (%s): %s", transcriber.backend, text)
             return 0
         except Exception:
             logger.exception("Audio check failed")
             return 1
         finally:
             transcriber.unload()
-    audio = AudioCapture(sample_rate=16000)
+    # Only one owner may recover/write the user's meeting documents.
+    from wisper.instance import acquire_instance
+    instance = acquire_instance()
+    if instance is None:
+        return 1 if args.check_meeting else 0
+    if args.check_meeting:
+        from wisper.meeting_store import read_meeting
+        from wisper.meeting_worker import run_meeting
+        context = mp.get_context("spawn")
+        process = context.Process(target=run_meeting, args=(args.check_meeting.resolve(), _root(), cfg, context.Event()))
+        process.start()
+        process.join()
+        state = read_meeting(args.check_meeting / "meeting.json")["state"]
+        logger.info("Meeting check: %s", state)
+        instance.close()
+        return 0 if process.exitcode == 0 and state == "ready" else 1
+    audio = AudioCapture(sample_rate=16000, device=cfg.microphone_device)
     injector = TextInjector()
     overlay = OverlayHUD(width=cfg.overlay_width)
 
@@ -94,13 +119,25 @@ def main() -> int:
 
     listening = True
     paused = False
+    meeting_active = False
+    quitting = False
+    resource_lock = threading.RLock()
 
     def guarded_press() -> None:
-        if listening and not paused:
-            orch.on_press()
+        with resource_lock:
+            if listening and not paused and not meeting_active and not quitting:
+                transcriber.resume()
+                orch.on_press()
 
     def guarded_release() -> None:
-        orch.on_release()
+        try:
+            orch.on_release()
+            if transcriber.backend != transcriber.config.backend:
+                overlay.flash("Repli Parakeet actif", duration_ms=4000)
+        except Exception:
+            if not meeting_active and not paused and not quitting:
+                overlay.flash("Dictée indisponible · vérifier Paramètres", duration_ms=4000)
+            raise
 
     hotkey = HotkeyListener(cfg.hotkey, on_press=guarded_press, on_release=guarded_release)
 
@@ -108,35 +145,76 @@ def main() -> int:
 
     def on_toggle(state: bool) -> None:
         nonlocal listening
-        listening = state
-        if not state:
-            orch.cancel()
+        with resource_lock:
+            listening = state
+            if not state:
+                transcriber.unload()
+                orch.cancel()
         logger.info("Listening %s", "enabled" if state else "disabled")
 
     def on_pause_toggle(want_paused: bool) -> None:
         nonlocal paused
-        if want_paused:
-            paused = True
-            orch.cancel()
-            transcriber.unload()
-            logger.info("Nova paused — model unloaded.")
-            overlay.flash("Nova paused", duration_ms=1500)
-        else:
-            overlay.flash("Nova resuming...", duration_ms=1500)
-            transcriber.load()
-            paused = False
-            logger.info("Nova resumed — model reloaded.")
-            overlay.flash("Nova ready", duration_ms=1200)
+        with resource_lock:
+            paused = want_paused
+            if paused:
+                transcriber.unload()
+                orch.cancel()
+            elif not meeting_active and not quitting:
+                transcriber.resume()
+            overlay.flash("Nova en pause" if paused else "Nova prête", duration_ms=1500)
+
+    def resources(acquire: bool) -> None:
+        nonlocal meeting_active
+        with resource_lock:
+            if acquire and quitting:
+                raise InterruptedError("Nova se ferme")
+            meeting_active = acquire
+            if acquire:
+                transcriber.unload()
+                orch.cancel()
+            elif not paused and not quitting:
+                transcriber.resume()
+
+    def apply_config(value):
+        nonlocal cfg
+        cfg = value
+        logging.getLogger().setLevel(cfg.log_level)
 
     def on_quit() -> None:
-        nonlocal paused
-        paused = True
-        hotkey.stop()
-        orch.cancel()
-        overlay.close()
+        def begin():
+            nonlocal quitting
+            if quitting:
+                return
+            meetings_manager.save_pending()
+            quitting = True
+            def finish():
+                try:
+                    hotkey.stop()
+                    transcriber.unload()
+                    orch.cancel()
+                    meetings_manager.close()
+                    tray.stop()
+                    overlay.close()
+                except Exception as exc:
+                    logger.exception("Could not finalize Nova shutdown")
+                    def failed(error=exc):
+                        nonlocal quitting
+                        from tkinter import messagebox
+                        quitting = False
+                        messagebox.showerror("Fermeture de Nova", f"Finalisation impossible : {error}\nRéessayer Quitter après avoir vérifié le disque.", parent=overlay._root)
+                    overlay.schedule(failed)
+            threading.Thread(target=finish, daemon=False).start()
+        overlay.schedule(begin)
 
     # Startup toggle targets the packaged exe (frozen: itself; dev: dist build).
     exe = Path(sys.executable) if getattr(sys, "frozen", False) else _root() / "dist" / "Nova" / "Nova.exe"
+    overlay.create_window()
+    from wisper.meetings import MeetingManager
+    from wisper.settings import SettingsWindow
+    meetings_manager = MeetingManager(overlay.schedule, overlay._root, _root(), lambda: cfg, resources,
+                                     on_change=lambda: tray.refresh())
+    settings = SettingsWindow(overlay.schedule, cfg_path, lambda: cfg, apply_config, _root(),
+                              notes.open_window, launcher.open_window, f'"{exe}"' if exe.exists() else None)
     tray = TrayApp(
         on_toggle=on_toggle,
         on_quit=on_quit,
@@ -144,8 +222,12 @@ def main() -> int:
         on_launcher=launcher.open_window,
         startup_cmd=f'"{exe}"' if exe.exists() else None,
         on_pause_toggle=on_pause_toggle,
+        on_settings=settings.open_window,
+        on_meetings=meetings_manager.open_window,
+        on_record=meetings_manager.toggle_recording,
+        is_recording=lambda: meetings_manager.recording,
+        is_meeting_busy=lambda: meetings_manager.busy,
     )
-    overlay.create_window()
 
     def _start_background() -> None:
         hotkey.start()
@@ -157,6 +239,8 @@ def main() -> int:
     threading.Thread(target=_start_background, daemon=True).start()
     overlay.start()
     hotkey.stop()
+    transcriber.unload()
+    instance.close()
     return 0
 
 

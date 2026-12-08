@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1630" viewBox="0 0 1600 1630" role="img" aria-labelledby="title description">
+  <title id="title">Nova — cartographie de l’architecture</title>
+  <desc id="description">Application Windows Python et Tk. Le processus principal gère le raccourci, le tray, les fenêtres et la capture audio. La dictée charge Nano ou Parakeet dans un processus enfant. Un autre processus traite les réunions enregistrées en WAV avec diarisation, reconnaissance des voix et transcription locales. Les réunions, profils vocaux et secrets DPAPI sont stockés localement. Les téléchargements de modèles et les API de compte rendu et du lanceur d’applications sont des flux réseau distincts. Le texte peut être injecté au curseur ou exporté vers le presse-papiers et un fichier HTML.</desc>
+  <defs>
+    <style>
+      text { font-family: 'Segoe UI', Arial, sans-serif; fill: #172a3a; }
+      .title { font-size: 34px; font-weight: 700; }
+      .subtitle { font-size: 18px; fill: #526675; }
+      .section { font-size: 22px; font-weight: 650; }
+      .heading { font-size: 19px; font-weight: 650; }
+      .body { font-size: 17px; }
+      .small { font-size: 15px; fill: #526675; }
+      .code { font-family: Consolas, monospace; font-size: 14px; fill: #526675; }
+      .panel { fill: #fff; stroke: #bdcbd3; stroke-width: 1.5; }
+      .local { fill: #f1f8f6; stroke: #90bfb2; stroke-width: 1.5; }
+      .worker { fill: #f0f5fc; stroke: #92afd1; stroke-width: 1.5; }
+      .remote { fill: #fff7ec; stroke: #c99d62; stroke-width: 1.5; }
+      .flow { fill: none; stroke: #426d84; stroke-width: 2; marker-end: url(#arrow); }
+      .optional { fill: none; stroke: #9b672e; stroke-width: 2; stroke-dasharray: 7 5; marker-end: url(#remote-arrow); }
+      .rule { stroke: #d8e1e6; stroke-width: 1; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#426d84"/></marker>
+    <marker id="remote-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#9b672e"/></marker>
+  </defs>
+
+  <rect width="1600" height="1630" fill="#f6f8fa"/>
+  <text x="48" y="66" class="title">Nova — architecture de l’application</text>
+  <text x="48" y="100" class="subtitle">Windows · Python / Tk · audio et inférence locale · branche feat/meeting-transcription</text>
+  <text x="1552" y="66" text-anchor="end" class="small">08 décembre 2026</text>
+  <path d="M48 130 H1552" class="rule"/>
+
+  <!-- Entrées natives -->
+  <rect x="48" y="162" width="454" height="116" rx="10" class="panel"/>
+  <text x="70" y="195" class="heading">Microphone sélectionné</text>
+  <text x="70" y="223" class="body">Dictée : sounddevice → mono 16 kHz</text>
+  <text x="70" y="250" class="body">Réunion : PyAudioWPatch → PCM natif</text>
+  <rect x="530" y="162" width="454" height="116" rx="10" class="panel"/>
+  <text x="552" y="195" class="heading">Sortie audio Windows sélectionnée</text>
+  <text x="552" y="223" class="body">WASAPI loopback · Teams, Jabber, etc.</text>
+  <text x="552" y="250" class="small">Capture attachée à cet endpoint pendant la réunion</text>
+  <rect x="1012" y="162" width="540" height="116" rx="10" class="panel"/>
+  <text x="1034" y="195" class="heading">Actions de l’utilisateur</text>
+  <text x="1034" y="223" class="body">Raccourci clavier · tray · fenêtres Tk/ttk</text>
+  <text x="1034" y="250" class="small">Enregistrer, arrêter, corriger, nommer, exporter</text>
+
+  <path d="M275 278 V302 H410 V336" class="flow"/>
+  <path d="M757 278 V308 H698 V336" class="flow"/>
+  <path d="M1282 278 V320 H762 V336" class="flow"/>
+
+  <!-- Processus principal -->
+  <rect x="48" y="336" width="742" height="572" rx="12" class="panel"/>
+  <text x="72" y="373" class="section">Processus principal — Nova.exe</text>
+  <text x="72" y="402" class="code">app · config · instance · logging_setup · Tk + threads I/O</text>
+  <rect x="72" y="426" width="694" height="92" rx="8" class="local"/>
+  <text x="92" y="457" class="heading">Coordination et cycle de vie</text>
+  <text x="92" y="485" class="body">Instance unique · pause/reprise · arrêt et libération des workers</text>
+  <text x="92" y="507" class="small">La réunion suspend la dictée, puis restaure l’état d’écoute précédent.</text>
+
+  <rect x="72" y="540" width="330" height="146" rx="8" class="panel"/>
+  <text x="92" y="571" class="heading">Dictée interactive</text>
+  <text x="92" y="600" class="body">Raccourci → capture → aperçu</text>
+  <text x="92" y="626" class="body">Audio traité libéré par offsets</text>
+  <text x="92" y="652" class="code">hotkey · audio_capture</text>
+  <text x="92" y="674" class="code">orchestrator · model_process</text>
+
+  <rect x="424" y="540" width="342" height="146" rx="8" class="panel"/>
+  <text x="444" y="571" class="heading">Gestion des réunions</text>
+  <text x="444" y="600" class="body">Deux pistes · files bornées</text>
+  <text x="444" y="626" class="body">Rotation WAV toutes les 60 s</text>
+  <text x="444" y="652" class="code">meetings · meeting_capture</text>
+  <text x="444" y="674" class="code">meeting_store</text>
+
+  <rect x="72" y="708" width="330" height="172" rx="8" class="panel"/>
+  <text x="92" y="739" class="heading">Interface et actions</text>
+  <text x="92" y="768" class="body">Tray · overlay · paramètres</text>
+  <text x="92" y="794" class="body">Injection texte · Notes</text>
+  <text x="92" y="820" class="body">App Launcher : commandes vocales</text>
+  <text x="92" y="848" class="code">tray · overlay · settings</text>
+  <text x="92" y="870" class="code">injector · notes · launcher</text>
+
+  <rect x="424" y="708" width="342" height="172" rx="8" class="panel"/>
+  <text x="444" y="739" class="heading">Relecture et compte rendu</text>
+  <text x="444" y="768" class="body">Locuteurs · corrections · profils</text>
+  <text x="444" y="794" class="body">Consentement → requête texte</text>
+  <text x="444" y="820" class="body">Minutes éditables → HTML</text>
+  <text x="444" y="848" class="code">meeting_summary · html_clipboard</text>
+  <text x="444" y="870" class="code">secrets · windows_ui</text>
+
+  <!-- Inférence en processus jetables -->
+  <rect x="904" y="336" width="648" height="228" rx="12" class="worker"/>
+  <text x="930" y="373" class="section">Processus enfant — dictée</text>
+  <text x="930" y="403" class="code">model_process.py → create_transcriber(config)</text>
+  <text x="930" y="438" class="body">Nano · Torch / Transformers · CPU FP32</text>
+  <text x="930" y="469" class="body">Repli Parakeet INT8 · sherpa-onnx / ONNX Runtime</text>
+  <text x="930" y="505" class="small">Chargement à la demande ; un seul décodage à la fois.</text>
+  <text x="930" y="532" class="small">Pause ou réunion → fin du processus → mémoire rendue à Windows.</text>
+  <path d="M790 445 H904" class="flow"/>
+  <text x="846" y="429" text-anchor="middle" class="small">Pipe · PCM</text>
+  <path d="M904 488 H790" class="flow"/>
+  <text x="846" y="513" text-anchor="middle" class="small">Texte</text>
+
+  <rect x="904" y="598" width="648" height="310" rx="12" class="worker"/>
+  <text x="930" y="635" class="section">Processus enfant — traitement de réunion</text>
+  <text x="930" y="665" class="code">meeting_worker.py · lancé après l’arrêt de la capture</text>
+  <text x="930" y="701" class="body">1. WAV → plages audio utiles → mono 16 kHz</text>
+  <text x="930" y="735" class="body">2. Diarisation pyannote INT8 → tours de parole</text>
+  <text x="930" y="769" class="body">3. Embeddings ERes2Net → rapprochement des voix</text>
+  <text x="930" y="803" class="body">4. ASR Transcribe 2.0 / Nano → segments horodatés</text>
+  <text x="930" y="844" class="small">Checkpoints JSON · annulation/reprise · repli sans diarisation</text>
+  <text x="930" y="876" class="small">Le worker se termine à la fin ; aucun poids chargé dans Tk.</text>
+  <path d="M790 678 H904" class="flow"/>
+  <text x="846" y="646" text-anchor="middle" class="small">Dossier +</text>
+  <text x="846" y="668" text-anchor="middle" class="small">configuration</text>
+  <path d="M904 854 H790" class="flow"/>
+  <text x="846" y="813" text-anchor="middle" class="small">Progression</text>
+  <text x="846" y="836" text-anchor="middle" class="small">via JSON</text>
+
+  <!-- Stockages -->
+  <path d="M420 908 V990 H240 V1002" class="flow"/>
+  <path d="M420 934 H630 V1002" class="flow"/>
+  <path d="M1228 908 V928 H780 V1002" class="flow"/>
+  <text x="809" y="947" class="small">Lecture / checkpoints</text>
+  <path d="M1130 1002 V964 H1574 V450 H1552" class="flow"/>
+  <path d="M1574 748 H1552" class="flow"/>
+  <text x="48" y="981" class="section">Stockages et sorties locales</text>
+  <rect x="48" y="1002" width="354" height="152" rx="10" class="local"/>
+  <text x="68" y="1034" class="heading">Configuration et outils existants</text>
+  <text x="68" y="1065" class="body">config.yaml · Notes · lanceur</text>
+  <text x="68" y="1093" class="small">Fichiers dans le dossier de l’application</text>
+  <text x="68" y="1127" class="small">Préservés lors de l’installation</text>
+  <rect x="424" y="1002" width="462" height="152" rx="10" class="local"/>
+  <text x="444" y="1034" class="heading">Réunions · %LOCALAPPDATA%\Nova</text>
+  <text x="444" y="1065" class="body">meeting.json + WAV · profils vocaux JSON</text>
+  <text x="444" y="1093" class="body">Clé de résumé chiffrée par Windows DPAPI</text>
+  <text x="444" y="1127" class="small">NOVA_DATA_DIR ; dossier des réunions configurable</text>
+  <rect x="908" y="1002" width="304" height="152" rx="10" class="local"/>
+  <text x="928" y="1034" class="heading">Modèles sur disque</text>
+  <text x="928" y="1065" class="body">ASR + diarisation + voix</text>
+  <text x="928" y="1093" class="small">Poids locaux · models/</text>
+  <text x="928" y="1127" class="small">Chargés par les processus enfants</text>
+  <rect x="1234" y="1002" width="318" height="152" rx="10" class="local"/>
+  <text x="1254" y="1034" class="heading">Applications de destination</text>
+  <text x="1254" y="1065" class="body">Texte injecté au curseur</text>
+  <text x="1254" y="1093" class="body">Presse-papiers HTML · export HTML</text>
+  <text x="1254" y="1127" class="small">Collage du compte rendu dans Outlook</text>
+
+  <!-- Flux réseau distincts -->
+  <text x="48" y="1210" class="section">Flux réseau distincts</text>
+  <rect x="48" y="1234" width="474" height="116" rx="10" class="remote"/>
+  <text x="70" y="1266" class="heading">API du compte rendu</text>
+  <text x="70" y="1295" class="body">OpenAI-compatible · texte de la réunion</text>
+  <text x="70" y="1324" class="small">Approbation à chaque envoi ; retour JSON structuré</text>
+  <rect x="544" y="1234" width="474" height="116" rx="10" class="remote"/>
+  <text x="566" y="1266" class="heading">API du lanceur d’applications</text>
+  <text x="566" y="1295" class="body">Routage des commandes vocales « Nova… »</text>
+  <text x="566" y="1324" class="small">Configuration et circuit distincts du résumé</text>
+  <rect x="1040" y="1234" width="512" height="116" rx="10" class="remote"/>
+  <text x="1062" y="1266" class="heading">Téléchargement explicite des modèles</text>
+  <text x="1062" y="1295" class="body">Hugging Face / dépôts de modèles → disque</text>
+  <text x="1062" y="1324" class="small">Scripts indiqués dans Paramètres ; inférence locale</text>
+  <path d="M655 1154 V1182 H500 V1222 H285 V1234" class="optional"/>
+  <path d="M225 1154 V1190 H781 V1234" class="optional"/>
+  <path d="M1296 1234 V1182 H1060 V1154" class="optional"/>
+
+  <text x="48" y="1404" class="section">Développement et distribution</text>
+  <rect x="48" y="1426" width="454" height="106" rx="10" class="panel"/>
+  <text x="70" y="1458" class="heading">Environnement et contrôles</text>
+  <text x="70" y="1488" class="code">pyproject.toml · uv.lock · pytest · GitHub Actions</text>
+  <text x="70" y="1514" class="small">Extras cohere + meetings + dev</text>
+  <rect x="554" y="1426" width="466" height="106" rx="10" class="panel"/>
+  <text x="576" y="1458" class="heading">Assemblage PyInstaller</text>
+  <text x="576" y="1488" class="code">scripts/build.py · Nova*.spec · hooks/</text>
+  <text x="576" y="1514" class="small">Compilation en staging · collecte des dépendances</text>
+  <rect x="1072" y="1426" width="480" height="106" rx="10" class="panel"/>
+  <text x="1094" y="1458" class="heading">dist/Nova ou dist/NovaDebug</text>
+  <text x="1094" y="1488" class="body">EXE + _internal + modèles locaux + config</text>
+  <text x="1094" y="1514" class="small">Remplacement du runtime ; fichiers utilisateur conservés</text>
+  <path d="M502 1478 H554" class="flow"/>
+  <path d="M1020 1478 H1072" class="flow"/>
+  <path d="M48 1574 H100" class="flow"/>
+  <text x="114" y="1580" class="small">Flux local / IPC</text>
+  <path d="M322 1574 H374" class="optional"/>
+  <text x="388" y="1580" class="small">Réseau selon l’action et la configuration</text>
+  <text x="1552" y="1580" text-anchor="end" class="small">Vue logique · les threads sont regroupés dans leur processus</text>
+  <text x="48" y="1614" class="small">Audio et profils vocaux restent locaux. Approbation avant capture, inscription d’une voix et chaque demande de compte rendu.</text>
+</svg>

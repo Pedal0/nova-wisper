@@ -13,9 +13,10 @@
 
 This branch defaults to **Cohere Transcribe 2 Nano** for local dictation in French, with clean transcripts. **Transcribe 2 (2B)** and **Parakeet-TDT 0.6B v3 INT8** are also selectable. Parakeet is the local fallback if Cohere cannot load. It integrates into Windows as a system tray app with a glass pill HUD that animates when you speak.
 
-The current focus is the existing push-to-talk dictation workflow, with Nano as
-the default. Transcribe 2.0 is reserved for a future meeting-recording,
-transcription and minutes workflow; that feature is planned separately.
+Nano remains the default for push-to-talk dictation. The meeting workflow records
+the microphone and Windows playback separately, then uses local Transcribe 2.0
+and speaker models. A configurable text API can generate reviewed, editable
+meeting minutes for Outlook. See [meeting setup and usage](docs/meetings.md).
 
 See [Cohere setup, CPU settings and measurements](docs/cohere.md) for this branch. The transcription engines never send audio to an API. The optional App Launcher still uses its separately configured LLM, as documented below.
 
@@ -76,10 +77,10 @@ Nova uses [uv](https://github.com/astral-sh/uv) for dependency management.
 
 ```bash
 pip install uv
-uv sync --extra cohere --extra dev
+uv sync --extra cohere --extra meetings --extra dev
 ```
 
-> `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra dev` adds build/test/benchmark tools. For Parakeet alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml`.
+> `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra meetings` adds WASAPI recording. `--extra dev` adds build/test/benchmark tools. For Parakeet dictation alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml`.
 
 ### 3. Download the model
 
@@ -88,6 +89,7 @@ uv run --extra cohere python scripts/download_model.py --model nano
 uv run --extra cohere python scripts/download_model.py --model parakeet
 # Optional larger model:
 uv run --extra cohere python scripts/download_model.py --model 2.0
+uv run python scripts/download_meeting_models.py
 ```
 
 Downloads are explicit and resumable for Cohere. No downloads happen at application startup. Installed models live in `models/`:
@@ -108,7 +110,7 @@ For manual Cohere downloads, follow the [file list](docs/cohere.md#manual-downlo
 ### 4. Run in development
 
 ```bash
-uv run --extra cohere python src/wisper/app.py
+uv run --extra cohere --extra meetings python src/wisper/app.py
 ```
 
 ---
@@ -118,7 +120,7 @@ uv run --extra cohere python src/wisper/app.py
 The build script checks for the model, compiles the executable with PyInstaller, and assembles the final `dist/` folder.
 
 ```bash
-uv run --extra cohere --extra dev python scripts/build.py
+uv run --extra cohere --extra meetings --extra dev python scripts/build.py
 ```
 
 **Output:**
@@ -140,7 +142,7 @@ To distribute Nova, copy the entire `dist/Nova/` folder. No Python installation 
 
 ## Usage
 
-Launch `dist/Nova/Nova.exe` (or `uv run --extra cohere python src/wisper/app.py` in dev). A blue icon appears in the system tray. Wait for startup/model loading. `nova.log` records startup errors and the active engine. While final transcription is running, new push-to-talk presses are ignored until it completes.
+Launch `dist/Nova/Nova.exe` (or `uv run --extra cohere --extra meetings python src/wisper/app.py` in dev). A blue icon appears in the system tray. The dictation model loads on first use in a separate process. `nova.log` records application errors. While final transcription is running, new push-to-talk presses are ignored until it completes.
 
 | Action | Result |
 |---|---|
@@ -209,9 +211,9 @@ Nova sends the voice command and the list of registered app names to the LLM. Th
 {"app_name": "Discord", "action": "open"}
 ```
 
-If the model supports tool calls (OpenAI, capable Ollama models), the structured tool response is used. If not (tiny local models), Nova falls back to parsing JSON from the response text. Both paths work transparently.
+Nova requests JSON in the response text, including arrays for chained commands. It parses that text without using tool calls.
 
-- **Open:** `subprocess.Popen([path])`
+- **Open:** `os.startfile(path)`
 - **Close:** `taskkill /f /im <exe_name>`
 
 A brief overlay message confirms the action: *"Launching Discord..."* or *"Closing Discord..."*
@@ -230,9 +232,14 @@ Right-click the Nova icon in the taskbar notification area:
 | **Listening: OFF** | Click to re-enable the hotkey |
 | **Notes** | Opens the Nova Notes window |
 | **App Launcher** | Opens the App Launcher settings window |
-| **Pause (unload model)** | Cancels dictation and unloads the model; PyTorch may retain CPU memory |
-| **Resume (reload models)** | Reloads the selected engine and re-enables dictation |
+| **Paramètres** | General, dictation, meetings, models, summary API and saved voices |
+| **Enregistrer une réunion** | Microphone + Windows playback recording; changes to **Arrêter l’enregistrement** while recording |
+| **Réunions enregistrées** | Review transcripts, correct speakers and prepare minutes for Outlook |
+| **Pause (unload model)** | Cancels dictation and terminates its model process, releasing its memory |
+| **Resume** | Re-enables dictation; the model loads on next use |
 | **Quit** | Closes Nova |
+
+The tray icon turns red during recording. See [meeting setup, local storage and validation limits](docs/meetings.md).
 
 ---
 
@@ -266,6 +273,8 @@ Old configs with `model_dir` but no `backend` keep using Parakeet. With Cohere s
 
 ## Project Structure
 
+See the [SVG architecture map](docs/architecture.svg) and the [audit and before/after measurements](docs/audit-2026-12-08.md).
+
 ```
 nova/
 ├── src/wisper/
@@ -297,4 +306,4 @@ nova/
 
 MIT License see [LICENSE](LICENSE) for details.
 
-Cohere Transcribe 2 / Nano weights are Apache 2.0. The optional **Parakeet-TDT 0.6B v3** weights are released by NVIDIA under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Downloaded model cards are retained with the weights.
+Cohere Transcribe 2 / Nano weights are Apache 2.0. The optional **Parakeet-TDT 0.6B v3** weights are released by NVIDIA under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Downloaded model cards are retained with the weights. Meeting speaker models and their licenses are documented in [the meeting guide](docs/meetings.md).

@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import yaml
+import pytest
 
 
 def build_module():
@@ -34,6 +35,7 @@ def test_build_copies_models_without_hf_cache_and_backs_up_config(tmp_path, monk
     assert not (dist / "models" / model.name / ".cache").exists()
     assert (dist / "models" / model.name / "model.safetensors").read_bytes() == b"weights"
     config = yaml.safe_load((dist / "config.yaml").read_text())
+    assert config["hotkey"] == "f9"
     assert config["cohere_model_dir"] == ""  # changing nano -> 2.0 must still work
 
 
@@ -64,3 +66,17 @@ def test_rebuild_replaces_runtime_and_preserves_user_files(tmp_path, monkeypatch
     assert (installed / "_internal/new.dll").read_bytes() == b"new runtime"
     for name in ("notes.json", "launcher.json", "config.yaml"):
         assert (installed / name).read_text() == "user data"
+
+
+@pytest.mark.parametrize("backend, expected", [("", "parakeet"), ("backend: cohere\n", "cohere")])
+def test_rebuild_preserves_legacy_or_explicit_backend(tmp_path, monkeypatch, backend, expected):
+    build = build_module()
+    monkeypatch.setattr(build, "CONFIG", tmp_path / "config.yaml")
+    monkeypatch.setattr(build, "DIST", tmp_path / "dist")
+    build.CONFIG.write_text("backend: cohere\n", encoding="utf-8")
+    dest = build.DIST / "Nova/config.yaml"
+    dest.parent.mkdir(parents=True)
+    dest.write_text("model_dir: models/parakeet\nhotkey: f9\n" + backend, encoding="utf-8")
+    build._copy_config(False)
+    saved = yaml.safe_load(dest.read_text(encoding="utf-8"))
+    assert saved["backend"] == expected and saved["hotkey"] == "f9"

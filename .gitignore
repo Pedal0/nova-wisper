@@ -9,3 +9,4 @@ build/
 notes.json
 launcher.json
 nova.log*
+*.dpapi

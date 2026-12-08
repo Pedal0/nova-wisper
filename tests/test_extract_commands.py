@@ -6,8 +6,6 @@ Run with:  uv run pytest tests/test_extract_commands.py -v
 """
 from __future__ import annotations
 
-import pytest
-
 from wisper.launcher import _extract_commands
 
 DISCORD_OPEN  = {"app_name": "Discord", "action": "open"}

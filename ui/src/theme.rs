@@ -35,14 +35,17 @@ colors! {
     action = 0x4a6ef5, 1.0;
     focus = 0x90b8ff, 1.0;
     danger = 0xf38ba8, 1.0;
-    // The original tkinter pill (overlay.py): navy body, faint rim and top light, blue bars, pale blue text.
-    pill_top = 0x252538, 1.0;
-    pill_bottom = 0x171728, 1.0;
-    pill_rim = 0xffffff, 36.0 / 255.0;
-    pill_light = 0xffffff, 56.0 / 255.0;
-    pill_text = 0xd0e4ff, 1.0;
-    wave_lo = 0x4a6ef5, 1.0;
-    wave_hi = 0x90b8ff, 1.0;
+    // The pill (Alex's border-beam reference): dark translucent glass, a top-lit rim, a coloured beam round the edge.
+    pill_body = 0x141418, 0.86;
+    pill_rim_top = 0xffffff, 0.20;
+    pill_rim_bottom = 0xffffff, 0.05;
+    pill_light = 0xffffff, 0.10;
+    pill_text = 0xe4e6ee, 1.0;
+    beam_blue = 0x3b82f6, 1.0;
+    beam_violet = 0xd946ef, 1.0;
+    beam_amber = 0xf5a623, 1.0;
+    wave_lo = 0x60a5fa, 1.0;
+    wave_hi = 0xc084fc, 1.0;
 }
 
 pub const R_WINDOW: f32 = 12.0;
@@ -75,8 +78,8 @@ pub fn mix(a: Color, b: Color, t: f32) -> Color {
 mod tests {
     #[test]
     fn colours_are_linearised_from_srgb() {
-        let c = super::pill_bottom();
-        assert!((c.r - 0.0086).abs() < 0.0003 && (c.b - 0.0212).abs() < 0.0003 && c.a == 1.0);
-        assert_eq!(super::pill_rim().r, 1.0);
+        let c = super::ground(); // 0x1e1e2e
+        assert!((c.r - 0.0130).abs() < 0.0003 && (c.b - 0.0273).abs() < 0.0003 && c.a == 1.0);
+        assert_eq!(super::pill_rim_top().r, 1.0);
     }
 }

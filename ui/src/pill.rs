@@ -151,6 +151,28 @@ impl Pill {
     }
 }
 
+/// Seconds for the beam to run once round the edge.
+const BEAM_PERIOD: f32 = 3.5;
+
+/// The beam: blue, violet and amber dashes end to end, marching round the rounded edge with the clock.
+fn beam(w: f32, h: f32, radius: f32, clock: f64, width: f32) -> impl Iterator<Item = El> {
+    let perimeter = 2.0 * (w + h) - 8.0 * radius + 2.0 * std::f32::consts::PI * radius;
+    let arc = (perimeter * 0.05).min(26.0);
+    let head = (clock as f32 / BEAM_PERIOD).fract() * perimeter;
+    let faded = |c: Color| Color { a: 0.35, ..c };
+    let (blue, violet, amber) = (theme::beam_blue(), theme::beam_violet(), theme::beam_amber());
+    // Six short dashes so the colours blend, the two ends fading like a comet's tail.
+    let colors = [faded(blue), blue, theme::mix(blue, violet, 0.6), violet, theme::mix(violet, amber, 0.6), faded(amber)];
+    colors.into_iter().enumerate().map(move |(i, color)| {
+        el().size(w, h)
+            .radius(radius)
+            .border(width, color)
+            .border_dash(arc, perimeter - arc)
+            .border_dash_phase(head + i as f32 * arc)
+            .pin(Some(0.0), Some(0.0), None, None)
+    })
+}
+
 /// The overlay: the capsule centred at the top, lowered by the rise while it appears.
 pub fn view(s: &Pill, _: &mut Cx<Pill>) -> El {
     let (pill_w, pill_h) = (s.width - 2.0 * PAD, HEIGHT - 2.0 * PAD);
@@ -159,15 +181,18 @@ pub fn view(s: &Pill, _: &mut Cx<Pill>) -> El {
     let radius = (w / 2.0).min(pill_h / 2.0);
     let alpha = if s.visible { 1.0 - (1.0 - t) * (1.0 - t) } else { t * t };
     let rise = RISE * (1.0 - t).powf(1.6);
+    let glow = el().size(w, pill_h).blur(4.0).pin(Some(0.0), Some(0.0), None, None)
+        .children(beam(w, pill_h, radius, s.clock, 4.0));
     let mut capsule = el()
         .size(w, pill_h)
         .radius(radius)
-        .fill(theme::pill_bottom())
-        .gradient(theme::pill_top(), theme::pill_bottom())
-        .border(1.0, theme::pill_rim())
+        .fill(theme::pill_body())
+        .border_gradient(1.0, theme::pill_rim_top(), theme::pill_rim_bottom())
         .opacity(alpha)
         .pin(Some((s.width - w) / 2.0), Some(PAD + rise), None, None)
-        .child(el().size((w - 2.0 * radius).max(0.0), 1.0).fill(theme::pill_light()).pin(Some(radius), Some(1.0), None, None));
+        .child(el().size((w - 2.0 * radius).max(0.0), 1.0).fill(theme::pill_light()).pin(Some(radius), Some(1.0), None, None))
+        .child(glow)
+        .children(beam(w, pill_h, radius, s.clock, 1.5));
     if s.formed() {
         let bars = row().gap(3.0).center_y().h(pill_h).children(s.bar_half_heights().into_iter().map(|h| {
             el().size(3.0, 2.0 * h).fill(theme::mix(theme::wave_lo(), theme::wave_hi(), h / 8.0))

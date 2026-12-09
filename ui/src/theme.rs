@@ -1,26 +1,49 @@
-//! Design tokens from the approved mockups (docs/superpowers/specs/2026-12-08-rune-ui-design.md).
+//! Design tokens (docs/superpowers/specs/2026-12-08-rune-ui-design.md, amendment of 2026-12-09):
+//! the original tkinter pill and PR #8's window palette.
 #![allow(dead_code)] // the windows use the rest in the next tasks
 
 use rune::{Color, TextStyle};
 
-const fn rgba(r: u8, g: u8, b: u8, a: f32) -> Color {
-    Color { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a }
+/// An sRGB colour as Rune must receive it here.
+/// shortcut: Rune 554c6fd draws `Color` as linear light on this PC (double sRGB encoding, measured:
+/// #171728 rendered as (85,85,110)), so the components are linearised; drop this when Rune is fixed.
+fn srgb(r: u8, g: u8, b: u8, a: f32) -> Color {
+    fn lin(c: u8) -> f32 {
+        let c = c as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    }
+    Color { r: lin(r), g: lin(g), b: lin(b), a }
 }
 
-pub const GROUND: Color = rgba(13, 17, 20, 0.74);
-pub const SURFACE: Color = rgba(255, 255, 255, 0.055);
-pub const SURFACE_HOVER: Color = rgba(255, 255, 255, 0.09);
-pub const HAIRLINE: Color = rgba(255, 255, 255, 0.09);
-pub const INK: Color = rgba(0xe9, 0xee, 0xec, 1.0);
-pub const MUTED: Color = rgba(0x8f, 0xa0, 0x9c, 1.0);
-pub const ACTION: Color = rgba(0x0e, 0x7c, 0x86, 1.0);
-pub const FOCUS: Color = rgba(0x5c, 0xc9, 0xc0, 1.0);
-pub const DANGER: Color = rgba(0xff, 0x8a, 0x80, 1.0);
+macro_rules! colors {
+    ($($(#[$doc:meta])* $name:ident = $hex:literal, $a:expr;)*) => {
+        $($(#[$doc])* pub fn $name() -> Color {
+            srgb(($hex >> 16) as u8, ($hex >> 8 & 0xff) as u8, ($hex & 0xff) as u8, $a)
+        })*
+    };
+}
 
-pub const PILL_GLASS: Color = rgba(12, 14, 22, 0.42);
-pub const PILL_RIM: Color = rgba(255, 255, 255, 0.30);
-pub const PILL_SHEEN: Color = rgba(255, 255, 255, 0.18);
-pub const CLEAR: Color = rgba(255, 255, 255, 0.0);
+colors! {
+    // Windows: PR #8's palette, the pill's blue as the one action colour.
+    ground = 0x1e1e2e, 1.0;
+    panel = 0x313244, 1.0;
+    panel_hover = 0x3b3d52, 1.0;
+    hairline = 0xffffff, 0.08;
+    ink = 0xcdd6f4, 1.0;
+    muted = 0xa6adc8, 1.0;
+    selection = 0x365477, 1.0;
+    action = 0x4a6ef5, 1.0;
+    focus = 0x90b8ff, 1.0;
+    danger = 0xf38ba8, 1.0;
+    // The original tkinter pill (overlay.py): navy body, faint rim and top light, blue bars, pale blue text.
+    pill_top = 0x252538, 1.0;
+    pill_bottom = 0x171728, 1.0;
+    pill_rim = 0xffffff, 36.0 / 255.0;
+    pill_light = 0xffffff, 56.0 / 255.0;
+    pill_text = 0xd0e4ff, 1.0;
+    wave_lo = 0x4a6ef5, 1.0;
+    wave_hi = 0x90b8ff, 1.0;
+}
 
 pub const R_WINDOW: f32 = 12.0;
 pub const R_CARD: f32 = 10.0;
@@ -40,6 +63,20 @@ pub fn meta() -> TextStyle {
 pub fn button() -> TextStyle {
     TextStyle::new(13.5, 500.0)
 }
-pub fn pill_text() -> TextStyle {
-    TextStyle::new(14.0, 500.0)
+pub fn pill_font() -> TextStyle {
+    TextStyle::new(13.5, 400.0) // Segoe UI 10 pt in the tkinter pill
+}
+
+pub fn mix(a: Color, b: Color, t: f32) -> Color {
+    Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: a.a + (b.a - a.a) * t }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn colours_are_linearised_from_srgb() {
+        let c = super::pill_bottom();
+        assert!((c.r - 0.0086).abs() < 0.0003 && (c.b - 0.0212).abs() < 0.0003 && c.a == 1.0);
+        assert_eq!(super::pill_rim().r, 1.0);
+    }
 }

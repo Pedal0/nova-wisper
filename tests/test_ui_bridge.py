@@ -97,11 +97,13 @@ def test_find_ui_exe_respects_nova_ui_tk(tmp_path, monkeypatch):
     assert find_ui_exe(tmp_path) is None
 
 
-def test_rune_pill_flash_sends_ms(tmp_path, events):
+def test_rune_pill_sends_its_width_then_flashes(tmp_path, events):
     ui = start_fake(tmp_path, events)
     try:
         ui.start(timeout=5)
-        RunePill(ui).flash("Nova en pause", duration_ms=1500)
+        pill = RunePill(ui, width=260)
+        assert next_echo(events) == {"t": "pill.config", "width": 260}
+        pill.flash("Nova en pause", duration_ms=1500)
         assert next_echo(events) == {"t": "pill.flash", "text": "Nova en pause", "ms": 1500}
     finally:
         ui.stop()

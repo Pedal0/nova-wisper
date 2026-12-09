@@ -102,8 +102,9 @@ class RuneUI:
 class RunePill:
     """The dictation pill in the Rune UI, with the OverlayHUD methods the rest of Nova calls."""
 
-    def __init__(self, ui: RuneUI) -> None:
+    def __init__(self, ui: RuneUI, width: int = 220) -> None:
         self._ui = ui
+        ui.send("pill.config", width=width)  # overlay_width, as the tkinter pill
 
     def show(self) -> None:
         self._ui.send("pill.show")

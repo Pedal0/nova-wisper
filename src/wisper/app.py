@@ -122,7 +122,7 @@ def main() -> int:
             logger.warning("nova-ui did not become ready; using the tkinter UI")
             ui.stop()
             ui = None
-    overlay = RunePill(ui) if ui else OverlayHUD(width=cfg.overlay_width)
+    overlay = RunePill(ui, cfg.overlay_width) if ui else OverlayHUD(width=cfg.overlay_width)
     schedule_tk = tk_host.schedule if tk_host else overlay.schedule
 
     # schedule_tk() safely no-ops if the tk root isn't ready yet.

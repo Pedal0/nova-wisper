@@ -16,6 +16,8 @@ pub enum In {
     PillText { text: String },
     #[serde(rename = "pill.flash")]
     PillFlash { text: String, ms: u64 },
+    #[serde(rename = "pill.config")]
+    PillConfig { width: f32 },
     #[serde(rename = "tray")]
     Tray(TrayState),
     #[serde(rename = "notes")]
@@ -132,6 +134,11 @@ mod tests {
     #[test]
     fn parses_pill_text() {
         assert_eq!(parse_line(r#"{"t":"pill.text","text":"Bonjour"}"#), Some(In::PillText { text: "Bonjour".into() }));
+    }
+
+    #[test]
+    fn parses_pill_config() {
+        assert_eq!(parse_line(r#"{"t":"pill.config","width":260}"#), Some(In::PillConfig { width: 260.0 }));
     }
 
     #[test]

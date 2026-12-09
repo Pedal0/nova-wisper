@@ -28,6 +28,26 @@ def config():
     return Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
 
 
+def test_labels_come_after_the_minutes_in_the_requested_json(monkeypatch):
+    seen = {}
+    monkeypatch.setattr("wisper.meeting_summary._request_json", lambda config, key, instructions, payload:
+                        seen.setdefault("instructions", instructions) and response("fr"))
+    _request(config(), "", "{}")
+    template = seen["instructions"].split("Réponds uniquement en JSON : ", 1)[1]
+    # qwen3.5:4b wrote the whole minutes inside a labels object placed first (decisions, actions share its keys).
+    assert template.index('"actions"') < template.index('"labels"')
+
+
+def test_owners_named_like_a_participant_are_resolved():
+    minutes = {"summary": "s", "context": "c", "decisions": [],
+               "actions": [{"task": "Corriger l'export", "owners": [" julien robert", "speaker_2"], "due": None, "sources": ["a"]}]}
+    validate_minutes(minutes, {"a"}, {"speaker_1": "Camille Martin", "speaker_2": "Julien Robert"})
+    assert minutes["actions"][0]["owners"] == ["speaker_2"]
+    minutes["actions"][0]["owners"] = ["Quelqu'un d'autre"]
+    with pytest.raises(ValueError, match="Responsable inconnu"):
+        validate_minutes(minutes, {"a"}, {"speaker_1": "Camille Martin", "speaker_2": "Julien Robert"})
+
+
 @pytest.mark.parametrize("url, thinking_off", [("http://localhost:11434/v1", True), ("http://127.0.0.1:1234/v1", True),
                                                ("https://api.openai.com/v1", False)])
 def test_local_servers_are_asked_not_to_think(monkeypatch, url, thinking_off):

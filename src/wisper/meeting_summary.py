@@ -61,7 +61,7 @@ def request_parts(text: str, limit: int = 12000) -> list[str]:
     return parts
 
 
-def validate_minutes(value, segment_ids: set[str], speaker_ids: set[str]) -> dict:
+def validate_minutes(value, segment_ids: set[str], speaker_ids: set[str] | dict[str, str]) -> dict:
     if not isinstance(value, dict) or not all(isinstance(value.get(k), str) for k in ("summary", "context")):
         raise ValueError("Réponse API invalide : résumé/contexte manquant")
     if "language" in value or "labels" in value:
@@ -78,7 +78,12 @@ def validate_minutes(value, segment_ids: set[str], speaker_ids: set[str]) -> dic
                 raise ValueError("Décision/action sans référence à la transcription")
             if section == "actions":
                 owners = item.get("owners")
-                if not isinstance(owners, list) or not all(isinstance(owner, str) and owner in speaker_ids for owner in owners):
+                if not isinstance(owners, list) or not all(isinstance(owner, str) for owner in owners):
+                    raise ValueError("Responsable inconnu dans la réponse API")
+                # Small local models write a participant's name for its id: resolve exact names, refuse anyone else.
+                names = {" ".join(name.split()).casefold(): key for key, name in speaker_ids.items()} if isinstance(speaker_ids, dict) else {}
+                item["owners"] = owners = list(dict.fromkeys(o if o in speaker_ids else names.get(" ".join(o.split()).casefold(), o) for o in owners))
+                if not all(owner in speaker_ids for owner in owners):
                     raise ValueError("Responsable inconnu dans la réponse API")
                 if item.get("due") is not None and not isinstance(item["due"], str):
                     raise ValueError("Échéance invalide")
@@ -98,11 +103,12 @@ def _request(config, key: str, payload: str) -> dict:
         "des personnes explicitement chargées de l'action, pas nécessairement celui qui parle. "
         "Laisse owners vide et due null si non précisés ; conserve les dates relatives si ambiguës. "
         "Chaque décision/action comporte les IDs sources de passages qui la justifient. "
-        'Réponds uniquement en JSON : {"language":"code ISO détecté","labels":'
-        + json.dumps(FRENCH_LABELS, ensure_ascii=False) + ',"summary":"...","context":"...","decisions":'
+        # Content first, labels last: small local models fill a leading labels object with the minutes themselves.
+        'Réponds uniquement en JSON : {"summary":"...","context":"...","decisions":'
         '[{"text":"...","sources":["id"]}],"actions":[{"task":"...","owners":["speaker_id"],'
-        '"due":null,"sources":["id"]}]}. Les valeurs de labels ci-dessus illustrent le français : '
-        'traduire chaque valeur dans la langue détectée, garder exactement les clés JSON. Listes vides si rien d’établi.'
+        '"due":null,"sources":["id"]}],"language":"code ISO détecté","labels":'
+        + json.dumps(FRENCH_LABELS, ensure_ascii=False) + '}. labels ne contient que des titres courts : '
+        'traduire chaque valeur ci-dessus dans la langue détectée, garder exactement les clés JSON. Listes vides si rien d’établi.'
     )
     result = _request_json(config, key, instructions, payload)
     _validate_language(result)
@@ -246,13 +252,13 @@ def generate_minutes(data: dict, config, key: str, cancel, progress=lambda value
         if cancel.is_set():
             raise InterruptedError("Génération annulée")
         if signature in entries:
-            return validate_minutes(entries[signature], ids, set(speakers))
+            return validate_minutes(entries[signature], ids, speakers)
         if cancel.is_set() or not approve(payload) or cancel.is_set():
             raise InterruptedError("Génération annulée")
         result = _request(config, key, payload)
         if cancel.is_set():
             raise InterruptedError("Génération annulée")
-        result = validate_minutes(result, ids, set(speakers))
+        result = validate_minutes(result, ids, speakers)
         entries[signature] = result
         checkpoint(cache)
         return result

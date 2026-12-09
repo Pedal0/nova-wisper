@@ -1,13 +1,15 @@
 //! The Applications window: apps "nova ouvre …" can launch, and the command assistant's settings.
 //! Python owns launcher.json; the API key never comes here (`has_key` only).
 
+use std::collections::HashMap;
 use std::path::Path;
 
-use rune::{Cx, El, FileDialogOptions, ScrollSpec, TextEdit, col, el, row, text, text_input};
+use rune::{Cx, El, FileDialogOptions, Pixels, ScrollSpec, TextEdit, col, el, row, text, text_input};
 
 use crate::notes::{TRASH, button, icon_button};
 use crate::protocol::{AppEntry, AppsState, Llm, Out, Status, emit};
 use crate::theme;
+use crate::win_icons::{exe_description, exe_icon_rgba};
 
 pub struct Adding {
     pub path: String,
@@ -25,6 +27,8 @@ pub struct Apps {
     pub model: TextEdit,
     pub api_key: TextEdit,
     hovered: Option<String>,
+    /// Real icons by path, read once from each executable.
+    icons: HashMap<String, Option<Pixels>>,
 }
 
 impl Default for Apps {
@@ -39,12 +43,18 @@ impl Default for Apps {
             model: TextEdit::new(""),
             api_key: TextEdit::new(""),
             hovered: None,
+            icons: HashMap::new(),
         }
     }
 }
 
 impl Apps {
     pub fn set_state(&mut self, state: AppsState) {
+        for app in &state.items {
+            self.icons.entry(app.path.clone()).or_insert_with(|| {
+                exe_icon_rgba(Path::new(&app.path), 32).map(|(w, h, rgba)| Pixels::from_rgba(w, h, rgba))
+            });
+        }
         self.items = state.items;
         self.llm = state.llm;
         self.status = state.status;
@@ -56,7 +66,8 @@ impl Apps {
         let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
         let is_link = file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
         let exe = if is_link { format!("{stem}.exe") } else { file.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string() };
-        let mut name = TextEdit::new(stem);
+        // The version resource names it best ("Discord"); the file name is the fallback.
+        let mut name = TextEdit::new(exe_description(file).unwrap_or(stem));
         name.focused = true;
         self.adding = Some(Adding { path: path.to_string(), exe, name });
     }
@@ -90,8 +101,11 @@ fn mono() -> rune::TextStyle {
     theme::meta().family(rune::tok::Family::Mono)
 }
 
-/// The app's icon slot: its initial on a panel tile until real icons load (Task 7).
-fn app_icon(name: &str) -> El {
+/// The app's real icon, or its initial on a tile when the file has none.
+fn app_icon(name: &str, icon: Option<&Pixels>) -> El {
+    if let Some(pixels) = icon {
+        return el().size(24.0, 24.0).pixels(pixels);
+    }
     let initial = name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
     el().size(24.0, 24.0).radius(6.0).fill(theme::selection()).center()
         .child(text(initial).font(theme::button()).color(theme::ink()))
@@ -102,7 +116,7 @@ fn app_row(s: &Apps, app: &AppEntry) -> El {
     let hovered = s.hovered.as_deref() == Some(app.name.as_str());
     let mut line = row().key(format!("app-{name}")).w_full().h(44.0).pl(10.0).pr(6.0).gap(12.0).center_y()
         .radius(theme::R_CARD).hover_fill(theme::panel())
-        .child(app_icon(&app.name))
+        .child(app_icon(&app.name, s.icons.get(&app.path).and_then(Option::as_ref)))
         .child(col().grow(1.0).min_w(0.0)
             .child(text(app.name.clone()).font(theme::body()).color(theme::ink()))
             .child(text(app.path.clone()).font(mono()).color(theme::muted()).truncate()));
@@ -231,6 +245,21 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Apps))] = &[
         s.hovered = Some("Discord".into());
     }),
     ("apps-empty", |s| *s = Apps::default()),
+    ("apps-real-icons", |s| {
+        let app = |name: &str, path: &str| AppEntry { name: name.into(), path: path.into(), exe: None };
+        *s = Apps::default();
+        s.set_state(AppsState {
+            items: vec![
+                app("Bloc-notes", r"C:\Windows\System32\notepad.exe"),
+                app("Explorateur", r"C:\Windows\explorer.exe"),
+                app("Chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+                app("Invite de commandes", r"C:\Windows\System32\cmd.exe"),
+            ],
+            llm: Llm { base_url: "http://localhost:11434/v1".into(), model: "qwen3:8b".into(), has_key: false },
+            open: true,
+            status: None,
+        });
+    }),
     ("apps-assistant-open", |s| {
         *s = sample();
         s.begin_llm_edit();

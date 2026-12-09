@@ -1733,6 +1733,7 @@ dependencies = [
  "rune",
  "serde",
  "serde_json",
+ "windows",
 ]
 
 [[package]]

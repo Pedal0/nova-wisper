@@ -6,6 +6,7 @@ mod pill;
 mod protocol;
 mod theme;
 mod tray;
+mod win_icons;
 
 use std::io::BufRead;
 
@@ -105,3 +106,4 @@ fn main() {
         vec![WindowSpec::from_app("host", host).into(), WindowSpec::from_app("notes", notes_app).into(), WindowSpec::from_app("apps", apps_app).into()]
     });
 }
+

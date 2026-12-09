@@ -108,6 +108,7 @@ impl Pill {
         None
     }
 
+    #[cfg(test)]
     pub fn progress(&self) -> f32 {
         self.t
     }

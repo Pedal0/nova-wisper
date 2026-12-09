@@ -114,6 +114,12 @@ def main() -> int:
             notes.edit(event.get("id", ""), event.get("text", ""))
         elif kind == "note.delete":
             notes.delete(event.get("id", ""))
+        elif kind == "app.add":
+            schedule_tk(lambda: launcher.add_app(event.get("name", ""), event.get("path", ""), event.get("exe")))
+        elif kind == "app.remove":
+            schedule_tk(lambda: launcher.remove_app(event.get("name", "")))
+        elif kind == "llm.save":
+            schedule_tk(lambda: launcher.save_llm(event.get("base_url", ""), event.get("model", ""), event.get("api_key")))
 
     # The Rune process draws the pill and tray when it starts; otherwise everything is tkinter.
     ui = tk_host = None
@@ -142,6 +148,7 @@ def main() -> int:
         schedule_ui=schedule_tk,
         overlay=overlay,
         data_path=_root() / "launcher.json",
+        publish=(lambda state: ui.send("apps", **state)) if ui else None,
     )
 
     orch = Orchestrator(

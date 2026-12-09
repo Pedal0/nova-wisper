@@ -1,5 +1,6 @@
 //! nova-ui: Nova's visible UI. Nova (Python) starts it and drives it over stdin/stdout.
 
+mod apps;
 mod notes;
 mod pill;
 mod protocol;
@@ -28,6 +29,7 @@ struct Dispatcher {
     tray: Option<rune::Tray>,
     recording: bool,
     notes: AppHandle<notes::Notes>,
+    apps: AppHandle<apps::Apps>,
 }
 
 impl Dispatcher {
@@ -51,6 +53,14 @@ impl Dispatcher {
                     self.notes.focus();
                 }
             }
+            In::Apps(state) => {
+                let open = state.open;
+                self.apps.update(move |s, _| s.set_state(state));
+                if open {
+                    self.apps.open();
+                    self.apps.focus();
+                }
+            }
             _ => {}
         }
     }
@@ -66,14 +76,18 @@ fn main() {
         if tooling {
             let preview = AppSpec { scenes: pill::PREVIEW_SCENES, ..spec("Nova pill", (420.0, 110.0), pill::preview_init, pill::preview_view) };
             let notes = AppSpec { scenes: notes::PREVIEW_SCENES, ..spec("Notes", (360.0, 480.0), notes::Notes::default, notes::view) };
-            return vec![WindowSpec::new("nova-pill", preview).into(), WindowSpec::new("notes", notes).into()];
+            let apps = AppSpec { scenes: apps::PREVIEW_SCENES, ..spec("Applications", (400.0, 560.0), apps::Apps::default, apps::view) };
+            return vec![WindowSpec::new("nova-pill", preview).into(), WindowSpec::new("notes", notes).into(), WindowSpec::new("apps", apps).into()];
         }
         let host = App::new(spec("Nova", (1.0, 1.0), || (), |_, _| el())).windowless();
         // Windows start hidden; Nova opens them (tray clicks, "nova note …").
         let notes_app = App::new(spec("Notes", (360.0, 480.0), notes::Notes::default, notes::view)).windowless();
         let notes = notes_app.handle();
         notes.set_color_scheme(ColorScheme::Dark);
-        let mut dispatcher = Dispatcher { pill: pill::pill_overlay(&host.handle()), tray: tray::create(), recording: false, notes };
+        let apps_app = App::new(spec("Applications", (400.0, 560.0), apps::Apps::default, apps::view)).windowless();
+        let apps = apps_app.handle();
+        apps.set_color_scheme(ColorScheme::Dark);
+        let mut dispatcher = Dispatcher { pill: pill::pill_overlay(&host.handle()), tray: tray::create(), recording: false, notes, apps };
         let quit = host.handle();
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines() {
@@ -88,6 +102,6 @@ fn main() {
             quit.quit();
         });
         emit(&Out::Ready);
-        vec![WindowSpec::from_app("host", host).into(), WindowSpec::from_app("notes", notes_app).into()]
+        vec![WindowSpec::from_app("host", host).into(), WindowSpec::from_app("notes", notes_app).into(), WindowSpec::from_app("apps", apps_app).into()]
     });
 }

@@ -25,7 +25,7 @@ class Config:
     num_threads: int = 4
     fallback_to_parakeet: bool = True
     live_preview: bool = True
-    overlay_width: int = 220
+    overlay_width: int = 400
     inject_min_chars: int = 1
     realtime_typing: bool = True
     silence_sec: float = 0.6

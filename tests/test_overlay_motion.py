@@ -1,5 +1,6 @@
 """Native HUD regressions: late frames, interruptions and growing ASR previews."""
 import math
+import ctypes
 from types import SimpleNamespace
 
 import pytest
@@ -86,7 +87,7 @@ def test_hidden_preview_cannot_reappear_in_the_next_dictation(hud, clock):
     show(hud)
     clock(.3)
     assert hud._current_text == ""
-    assert hud._canvas.itemcget(hud._text_id, "text") == ""
+    assert hud._canvas.itemcget(hud._text_id, "text") == "Je vous écoute…"
 
 
 def test_long_preview_clipping_has_bounded_font_measurements(hud, monkeypatch):
@@ -104,16 +105,94 @@ def test_long_preview_clipping_has_bounded_font_measurements(hud, monkeypatch):
     assert measure("…" + text[-len(clipped):]) > hud._text_max_w
 
 
-def test_steady_wave_does_not_reconfigure_the_window(hud, clock, monkeypatch):
+def test_steady_wave_only_moves_with_the_float_not_opacity(hud, clock, monkeypatch):
     show(hud)
     clock(.3)
     def unnecessary(*args, **kwargs):
-        pytest.fail("Stable HUD must not reset window geometry or opacity")
-    monkeypatch.setattr(hud._root, "geometry", unnecessary)
+        pytest.fail("Stable HUD must not reset opacity")
     monkeypatch.setattr(hud._root, "wm_attributes", unnecessary)
     before = hud._canvas.coords(hud._bars[0])
+    original_y = hud._root.winfo_y()
     clock(.04)
     assert hud._canvas.coords(hud._bars[0]) != before
+    assert abs(hud._root.winfo_y() - original_y) <= 4
+
+
+def test_stage_sequence_is_visible_even_if_injection_finishes_before_next_frame(hud):
+    import time
+
+    def pump(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            hud._root.update()
+            time.sleep(.01)
+
+    hud.show()
+    pump(.32)
+    assert hud._canvas.itemcget(hud._text_id, "text") == "Je vous écoute…"
+    hud.update("Bonjour provisoire")
+    pump(.22)
+    assert hud._mode == "preview"
+    assert hud._canvas.itemcget(hud._text_id, "text") == "Bonjour provisoire"
+    hud.processing()
+    hud.final("Bonjour final.")
+    hud.inserting()
+    hud.inserted()
+    pump(.05)
+    assert hud._mode == "processing"
+    assert hud._canvas.itemcget(hud._text_id, "text")
+    pump(.24)
+    assert hud._mode == "final"
+    pump(.41)
+    assert hud._mode == "inserting"
+    pump(.30)
+    assert hud._mode == "inserted"
+    assert hud._canvas.itemcget(hud._text_id, "text") == "Bonjour final."
+    pump(1.15)
+    assert not hud._visible
+
+
+def test_new_dictation_cancels_old_completion_and_old_updates(hud):
+    hud.show()
+    hud._root.update()
+    hud.processing()
+    hud.final("Ancien texte")
+    hud.inserting()
+    hud.inserted()
+    hud._root.update()
+    hud.hide()
+    hud.show()
+    hud.update("Nouvelle phrase")
+    hud._root.update()
+    assert hud._mode == "preview"
+    assert hud._canvas.itemcget(hud._text_id, "text") != "Ancien texte"
+    hud._root.after(0, hud._root.quit)
+    hud._root.mainloop()
+    assert hud._stage_after is None
+
+
+def test_primary_work_area_position_is_bottom_center_above_taskbar(monkeypatch):
+    def work_area(action, _arg, pointer, _flags):
+        assert action == 0x30
+        rect = ctypes.cast(pointer, ctypes.POINTER(ui.wintypes.RECT)).contents
+        rect.left, rect.top, rect.right, rect.bottom = 100, 200, 1500, 900
+        return 1
+    monkeypatch.setattr(ui.ctypes.windll, "user32", SimpleNamespace(SystemParametersInfoW=work_area))
+    assert ui._screen_bottom_center(400, 120) == (600, 740)
+
+
+def test_reduced_motion_skips_stage_delays_but_keeps_confirmation(hud, monkeypatch):
+    monkeypatch.setattr(ui, "_reduced_motion", lambda: True)
+    hud.show()
+    hud._root.update()
+    hud.processing()
+    hud.final("Texte final.")
+    hud.inserting()
+    hud.inserted()
+    hud._root.update()
+    assert hud._mode == "inserted"
+    assert hud._canvas.itemcget(hud._text_id, "text") == "Texte final."
+    assert hud._tick_after is None
 
 
 def test_reduced_motion_shows_text_immediately_without_animation_timers(hud, monkeypatch):

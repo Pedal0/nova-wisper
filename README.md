@@ -11,7 +11,7 @@
 
 ## Overview
 
-Nova dictates locally with **Parakeet-TDT 0.6B v3 INT8** by default. **Cohere Transcribe 2 Nano** (better French punctuation, heavier) and **Transcribe 2 (2B)** are optional, picked from the tray **Model** menu. Parakeet is the local fallback if Cohere cannot load. It integrates into Windows as a system tray app with a glass pill HUD that animates when you speak.
+Nova dictates locally with **Parakeet-TDT 0.6B v3 INT8** by default. **Cohere Transcribe 2 Nano** (better French punctuation, heavier) and **Transcribe 2 (2B)** are optional, picked from the tray **Model** menu. Parakeet is the local fallback if Cohere cannot load. It integrates into Windows as a system tray app with a glass HUD at the bottom-center of the primary screen.
 
 The meeting workflow records
 the microphone and Windows playback separately and transcribes completed 10-second
@@ -28,7 +28,7 @@ See [Cohere setup, CPU settings and measurements](docs/cohere.md). The transcrip
 **Key capabilities:**
 
 - **Push-to-talk** hold Right Ctrl to record, release to inject
-- **Real-time preview** partial transcription displayed in the overlay while you speak
+- **Provisional preview** locally refreshed transcription in the overlay while you speak
 - **Universal injection** types into any focused window via `SendInput`
 - **Offline dictation** audio is transcribed locally
 - **Voice notes** capture ideas hands-free with `nova note <text>`
@@ -153,9 +153,9 @@ Launch `dist/Nova/Nova.exe` (or `uv run --extra cohere --extra meetings python s
 
 | Action | Result |
 |---|---|
-| Hold **Right Ctrl** | Starts recording, pill overlay appears |
-| Speak | Partial transcription shown in real time |
-| Release **Right Ctrl** | Final transcription injected at cursor position |
+| Hold **Right Ctrl** | Starts recording; animated overlay appears at the bottom-center |
+| Speak | The provisional text is refreshed when the local model returns a result |
+| Release **Right Ctrl** | Overlay shows processing, final text, insertion and confirmation; text is injected immediately at the cursor |
 
 The hotkey can be changed in `config.yaml` (see [Configuration](#configuration)).
 
@@ -268,7 +268,7 @@ fallback_to_parakeet: true
 live_preview: true         # false: only decode at pauses and on release
 device: "cpu"               # "cpu" | "cuda"
 model_dir: "models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-overlay_width: 220          # width of the pill HUD in pixels
+overlay_width: 400          # HUD width in pixels (minimum 400 for staged transcription)
 inject_min_chars: 1         # minimum characters required to inject text
 log_level: "INFO"           # "DEBUG" | "INFO" | "WARNING"
 ```
@@ -300,7 +300,7 @@ nova/
 │   ├── hotkey.py        # push-to-talk key listener
 │   ├── notes.py         # voice note capture + notepad UI
 │   ├── launcher.py      # app launcher/closer via LLM + settings UI
-│   ├── overlay/         # animated glass pill HUD
+│   ├── overlay/         # animated glass dictation HUD
 │   ├── tray.py          # system tray icon
 │   ├── config.py        # configuration dataclass
 │   └── logging_setup.py

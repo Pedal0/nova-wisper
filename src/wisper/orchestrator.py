@@ -221,26 +221,32 @@ class Orchestrator:
             self._capturing = False
             self._partial_stop.set()
             released = time.perf_counter()
+            routed = False
             try:
                 # Stop the microphone immediately, not after a slow model finishes.
                 stopped_offset = self._offset
                 samples = self.audio.stop(stopped_offset)
+                self.overlay.processing()
                 self._join_partial()
                 if self._cancelled.is_set():
                     return
-                self.overlay.update("Transcription...")
                 tail = self._decode(samples[self._offset - stopped_offset:])
                 full = self._committed + (" " if self._committed and tail else "") + tail
+                if not self._cancelled.is_set():
+                    self.overlay.final(full)
+                    if self._cancelled.is_set():
+                        return
+                    self._route(full)
+                    routed = True
+                    logger.info("Dictation finalized in %.3fs (%d characters)", time.perf_counter() - released, len(full))
             except Exception:
                 logger.exception("Final transcription failed; no text injected")
                 raise
             finally:
                 self._join_partial()
                 self._preview_audio = None
-                self.overlay.hide()
-            if not self._cancelled.is_set():
-                self._route(full)
-                logger.info("Dictation finalized in %.3fs (%d characters)", time.perf_counter() - released, len(full))
+                if not routed:
+                    self.overlay.hide()
 
     def _join_partial(self) -> None:
         if self._partial_thread is not None:
@@ -278,17 +284,25 @@ class Orchestrator:
             if m is not None:
                 content = (m.group(1) or "").strip() or None
                 logger.debug("Note trigger: %r", content)
+                self.overlay.hide()
                 self.note_callback(content)
                 return
 
         # 2. App launcher trigger — any other "nova …" phrase.
         if self.app_callback and _NOVA_PREFIX_RE.match(cleaned):
             logger.debug("App launcher trigger: %r", full)
+            self.overlay.hide()
             self.app_callback(full)
             return
 
         if len(full) >= self.inject_min_chars:
+            if self._cancelled.is_set():
+                return
             logger.debug("Injecting: %r", full)
+            self.overlay.inserting()
             self.injector.type(full)
+            if not self._cancelled.is_set():
+                self.overlay.inserted()
         else:
             logger.info("Empty/short transcription, nothing injected.")
+            self.overlay.hide()

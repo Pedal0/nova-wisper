@@ -122,6 +122,11 @@ impl Pill {
         self.target[..self.shown].iter().collect()
     }
 
+    /// Shown for dictation with nothing heard yet; a flash always brings its own text.
+    pub fn listening(&self) -> bool {
+        self.target.is_empty()
+    }
+
     fn appear(&mut self, now: f64) -> Option<bool> {
         self.visible = true;
         self.last = now;
@@ -154,19 +159,26 @@ impl Pill {
 /// Seconds for the beam to run once round the edge.
 const BEAM_PERIOD: f32 = 3.5;
 
-/// The beam: blue, violet and amber dashes end to end, marching round the rounded edge with the clock.
+/// Short dashes making up the beam: enough that the colour steps blend into one gradient.
+const BEAM_DASHES: usize = 14;
+
+/// The beam's colour at `f` (0 = tail, 1 = head): blue to violet to amber, fading in at the tail and out at the head.
+pub fn beam_color(f: f32) -> Color {
+    let (blue, violet, amber) = (theme::beam_blue(), theme::beam_violet(), theme::beam_amber());
+    let color = if f < 0.5 { theme::mix(blue, violet, f * 2.0) } else { theme::mix(violet, amber, (f - 0.5) * 2.0) };
+    let fade = (f / 0.35).min(1.0) * ((1.0 - f) / 0.2).min(1.0);
+    Color { a: color.a * fade * fade * (3.0 - 2.0 * fade), ..color }
+}
+
+/// The beam: a gradient of short dashes end to end, marching round the rounded edge with the clock.
 fn beam(w: f32, h: f32, radius: f32, clock: f64, width: f32) -> impl Iterator<Item = El> {
     let perimeter = 2.0 * (w + h) - 8.0 * radius + 2.0 * std::f32::consts::PI * radius;
-    let arc = (perimeter * 0.05).min(26.0);
+    let arc = (perimeter * 0.24).min(120.0) / BEAM_DASHES as f32;
     let head = (clock as f32 / BEAM_PERIOD).fract() * perimeter;
-    let faded = |c: Color| Color { a: 0.35, ..c };
-    let (blue, violet, amber) = (theme::beam_blue(), theme::beam_violet(), theme::beam_amber());
-    // Six short dashes so the colours blend, the two ends fading like a comet's tail.
-    let colors = [faded(blue), blue, theme::mix(blue, violet, 0.6), violet, theme::mix(violet, amber, 0.6), faded(amber)];
-    colors.into_iter().enumerate().map(move |(i, color)| {
+    (0..BEAM_DASHES).map(move |i| {
         el().size(w, h)
             .radius(radius)
-            .border(width, color)
+            .border(width, beam_color((i as f32 + 0.5) / BEAM_DASHES as f32))
             .border_dash(arc, perimeter - arc)
             .border_dash_phase(head + i as f32 * arc)
             .pin(Some(0.0), Some(0.0), None, None)
@@ -183,22 +195,35 @@ pub fn view(s: &Pill, _: &mut Cx<Pill>) -> El {
     let rise = RISE * (1.0 - t).powf(1.6);
     let glow = el().size(w, pill_h).blur(4.0).pin(Some(0.0), Some(0.0), None, None)
         .children(beam(w, pill_h, radius, s.clock, 4.0));
+    // Glass without the backdrop (an overlay cannot read the desktop): a top-lit rim and a sheen over the top half.
+    let sheen = el().size((w - 2.0).max(0.0), pill_h / 2.0).radius(radius)
+        .gradient(theme::pill_sheen(), Color { a: 0.0, ..theme::pill_sheen() })
+        .pin(Some(1.0), Some(1.0), None, None);
     let mut capsule = el()
         .size(w, pill_h)
         .radius(radius)
         .fill(theme::pill_body())
         .border_gradient(1.0, theme::pill_rim_top(), theme::pill_rim_bottom())
+        .shadow(2.0, 8.0, theme::pill_shadow())
         .opacity(alpha)
         .pin(Some((s.width - w) / 2.0), Some(PAD + rise), None, None)
-        .child(el().size((w - 2.0 * radius).max(0.0), 1.0).fill(theme::pill_light()).pin(Some(radius), Some(1.0), None, None))
+        .child(sheen)
         .child(glow)
         .children(beam(w, pill_h, radius, s.clock, 1.5));
     if s.formed() {
-        let bars = row().gap(3.0).center_y().h(pill_h).children(s.bar_half_heights().into_iter().map(|h| {
-            el().size(3.0, 2.0 * h).fill(theme::mix(theme::wave_lo(), theme::wave_hi(), h / 8.0))
+        // The content fades in over the last steps of the morph.
+        let fade = ((t - 0.85) / 0.15).clamp(0.0, 1.0);
+        let bars = row().gap(2.0).center_y().children(s.bar_half_heights().into_iter().map(|h| {
+            el().size(2.5, 1.6 * h).radius(1.25).fill(theme::mix(theme::wave_lo(), theme::wave_hi(), h / 8.0))
         }));
-        let words = text(s.label()).font(theme::pill_font()).color(theme::pill_text()).truncate_head().w((pill_w - 62.0).max(0.0));
-        capsule = capsule.child(row().h(pill_h).pl(14.0).gap(13.0).center_y().child(bars).child(words));
+        let chip = row().size(pill_h - 12.0, pill_h - 12.0).radius((pill_h - 12.0) / 2.0).fill(theme::pill_chip()).center().child(bars);
+        let words = if s.listening() {
+            text("À l’écoute…").font(theme::pill_font()).color(theme::pill_hint())
+        } else {
+            text(s.label()).font(theme::pill_font()).color(theme::pill_text())
+        };
+        let words = words.truncate_head().w((pill_w - pill_h - 18.0).max(0.0));
+        capsule = capsule.child(row().h(pill_h).pl(6.0).gap(10.0).center_y().opacity(fade).child(chip).child(words));
     }
     // The root stays unfilled so everything around the capsule is transparent.
     el().w_full().h_full().child(capsule)
@@ -276,6 +301,7 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Pill))] = &[
     ("pill-text", |s| *s = preview_init()),
     ("pill-long", |s| *s = preview("Aujourd'hui je teste la nouvelle version de Nova, il faut vérifier la ponctuation", 10.0)),
     ("pill-drop", |s| *s = preview("", 0.12)),
+    ("pill-listening", |s| *s = preview("", 10.0)),
     ("pill-wide", |s| {
         *s = preview("Bonjour, ceci est un test de dictée", 10.0);
         s.width = 320.0;
@@ -362,6 +388,25 @@ mod tests {
         assert!((shape_width(0.0, 210.0, 48.0) - drop).abs() < 0.01);
         assert!((shape_width(0.5, 210.0, 48.0) - (drop + 0.5 * (210.0 - drop))).abs() < 0.01);
         assert_eq!(shape_width(1.0, 210.0, 48.0), 210.0);
+    }
+
+    #[test]
+    fn the_beam_fades_at_both_ends_and_blends_its_colours() {
+        let (tail, middle, head) = (beam_color(0.0), beam_color(0.5), beam_color(1.0));
+        assert!(tail.a < 0.01 && head.a < 0.01 && middle.a > 0.99);
+        assert_eq!((middle.r, middle.b), (theme::beam_violet().r, theme::beam_violet().b));
+        // Neighbouring dashes differ only a little, so no step shows.
+        let step = |a: Color, b: Color| (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs());
+        assert!((0..13).all(|i| step(beam_color(i as f32 / 14.0), beam_color((i + 1) as f32 / 14.0)) < 0.2));
+    }
+
+    #[test]
+    fn listening_until_something_is_heard() {
+        let mut pill = Pill::default();
+        pill.apply(&In::PillShow, 0.0);
+        assert!(pill.listening());
+        pill.apply(&text("Bonjour"), 0.0);
+        assert!(!pill.listening());
     }
 
     #[test]

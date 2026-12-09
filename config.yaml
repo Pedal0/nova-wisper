@@ -4,13 +4,12 @@ device: "cuda"              # "cpu" | "cuda"
 backend: "parakeet"        # "parakeet" | "cohere" (tray menu "Model" switches and saves it)
 cohere_model: "nano"       # "nano" for live dictation; "2.0" is larger and slower
 cohere_model_dir: ""       # empty = models/cohere-transcribe-2.0[-nano]
-language: "fr"             # Cohere: fr, en, ... or auto
+language: "auto"           # detected from speech; legacy forced values are migrated on load
 transcript_mode: "clean"    # Cohere: clean | verbatim
 num_threads: 4             # CPU inference threads
 fallback_to_parakeet: true # if Cohere cannot load; logs and HUD identify fallback
 live_preview: true         # false saves CPU: decode at pauses and on release
 model_dir: "models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-overlay_position: "bottom-center"
 overlay_width: 220
 inject_min_chars: 1        # minimum characters required to inject text
 realtime_typing: true      # transcribe in chunks while speaking; text is typed on key release
@@ -18,3 +17,12 @@ silence_sec: 0.6           # pause length that ends a phrase (seconds)
 silence_threshold: 0.01    # silence RMS ceiling, also capped at 10% of segment RMS
 max_chunk_sec: 12          # force a split after this long without a pause
 log_level: "INFO"
+microphone_device: ""     # dictation: sounddevice name; empty = Windows default
+meeting_microphone: ""    # WASAPI microphone; empty = Windows default
+meeting_output: ""        # WASAPI playback endpoint; empty = default at recording start
+meeting_directory: ""     # empty = %LOCALAPPDATA%/Nova/meetings
+meeting_model: "2.0"       # local continuous batches during recording
+meeting_language: "auto"   # detected from speech
+summary_base_url: ""       # OpenAI-compatible HTTPS base URL ending /v1; localhost HTTP accepted
+summary_model: ""          # explicit text transmission confirmation before each request
+summary_timeout: 120       # seconds per request; API key is stored separately with Windows DPAPI

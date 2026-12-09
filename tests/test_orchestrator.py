@@ -11,10 +11,10 @@ class FakeAudio:
         self.started = False
         self._buf = np.zeros(0, dtype=np.float32)
     def start(self): self.started = True
-    def snapshot(self): return self._buf
-    def stop(self):
+    def snapshot(self, start=0): return self._buf[start:]
+    def stop(self, start=0):
         self.started = False
-        return np.ones(16000, dtype=np.float32)  # 1s de "parole"
+        return np.ones(16000, dtype=np.float32)[start:]  # 1s de "parole"
 
 
 class FakeTranscriber:
@@ -33,6 +33,33 @@ class FakeOverlay:
 class FakeInjector:
     def __init__(self): self.typed = []
     def type(self, t): self.typed.append(t)
+
+
+def test_empty_preview_and_chunk_clear_previously_displayed_text():
+    orch = make_orch()
+    orch.audio._buf = np.ones(48000, dtype=np.float32)
+    orch._tick_partial()
+    assert orch.overlay.texts[-1]
+    orch.transcriber.transcribe = lambda *args: ""
+    orch.audio._buf = np.ones(64000, dtype=np.float32)
+    orch._next_preview = 0
+    orch._tick_partial()
+    assert orch.overlay.texts[-1] == ""
+    orch._last_partial = "old preview"
+    orch._committed = "accepted"
+    orch._commit_chunk(orch.audio._buf, 48000)
+    assert orch.overlay.texts[-1] == "accepted" and orch._last_partial == ""
+
+
+def test_empty_transcript_never_injects_or_routes_commands():
+    orch = make_orch()
+    orch.partial_interval_sec = 60
+    routed = []
+    orch.note_callback = orch.app_callback = routed.append
+    orch.transcriber.transcribe = lambda *args: ""
+    orch.on_press()
+    orch.on_release()
+    assert not orch.injector.typed and not routed
 
 
 def make_orch():
@@ -68,7 +95,7 @@ def test_release_without_press_does_nothing():
 def test_empty_transcription_not_injected():
     o = make_orch()
     o.transcriber = FakeTranscriber()
-    o.audio.stop = lambda: np.zeros(0, dtype=np.float32)  # buffer vide
+    o.audio.stop = lambda start=0: np.zeros(0, dtype=np.float32)  # buffer vide
     o.on_press()
     o.on_release()
     assert o.injector.typed == []
@@ -89,10 +116,10 @@ def make_rt_orch(text="bonjour tout le monde", app_callback=None, extra_tail=Non
     stop_buf = np.concatenate([buf, extra_tail]) if extra_tail is not None else buf
 
     class Audio(FakeAudio):
-        def snapshot(self):
-            return buf
-        def stop(self):
-            return stop_buf
+        def snapshot(self, start=0):
+            return buf[start:]
+        def stop(self, start=0):
+            return stop_buf[start:]
 
     class Tr:
         def transcribe(self, samples, sample_rate=16000):
@@ -154,17 +181,18 @@ def test_nova_command_routed_even_when_chunked():
     assert o.injector.typed == []
 
 
-def test_long_speech_without_pause_is_force_split():
+@pytest.mark.parametrize("seconds", [14, 40])
+def test_long_speech_without_pause_is_force_split(seconds):
     rng = np.random.default_rng(1)
-    speech = (rng.standard_normal(16000 * 14) * 0.3).astype(np.float32)
+    speech = (rng.standard_normal(16000 * seconds) * 0.3).astype(np.float32)
     dip_at = 16000 * 7
     speech[dip_at:dip_at + 8000] = 0.0  # respiration au milieu
 
     class Audio(FakeAudio):
-        def snapshot(self):
-            return speech
-        def stop(self):
-            return speech
+        def snapshot(self, start=0):
+            return speech[start:]
+        def stop(self, start=0):
+            return speech[start:]
 
     class Tr:
         def transcribe(self, samples, sample_rate=16000):
@@ -200,15 +228,15 @@ def test_no_preview_still_commits_phrases_at_silence():
     assert o.injector.typed == ["bonjour tout le monde"]
 
 
-def test_slow_preview_finishes_before_final_decode_and_new_capture():
+def test_release_reuses_inflight_preview_and_blocks_new_capture():
     o = make_orch()
     entered, finish, stopped = threading.Event(), threading.Event(), threading.Event()
     calls = []
     o.audio._buf = np.ones(16000, dtype=np.float32)
     stop = o.audio.stop
 
-    def stop_audio():
-        result = stop()
+    def stop_audio(start=0):
+        result = stop(start)
         stopped.set()
         return result
 
@@ -236,8 +264,75 @@ def test_slow_preview_finishes_before_final_decode_and_new_capture():
             release.join(5)
         o.cancel()
     assert not release.is_alive()
-    assert calls == [16000, 16000]
+    assert calls == [16000]
     assert o.injector.typed == ["bonjour"]
+    assert o._preview_audio is None
+
+
+@pytest.mark.parametrize("tail_level", [0, .00001, .003, .3])
+def test_preview_cache_reuses_silence_but_decodes_even_quiet_appended_speech(tail_level):
+    o = make_orch()
+    o.audio._buf = speech_then_silence(silence_sec=.2)
+    calls = []
+    def decode(samples):
+        calls.append(len(samples))
+        return "début" if len(calls) == 1 else "début et suite"
+    o.transcriber.transcribe = decode
+    o._tick_partial()
+    o._next_preview = 0
+    o._tick_partial()
+    assert len(calls) == 1  # unchanged preview
+    o.audio._buf = np.concatenate([o.audio._buf, np.full(1600, tail_level, dtype=np.float32)])
+    o.audio.stop = o.audio.snapshot
+    o._capturing = True
+    o.on_release()
+    assert len(calls) == (1 if tail_level == 0 else 2)
+    assert o.injector.typed == (["début"] if tail_level == 0 else ["début et suite"])
+
+
+def test_pause_is_committed_after_speech_has_already_resumed():
+    o = make_orch()
+    first = speech_then_silence()
+    o.audio._buf = np.concatenate([first, np.ones(16000, dtype=np.float32)])
+    o.audio.stop = o.audio.snapshot
+    o._next_preview = float("inf")  # phrase detection is independent of preview cadence
+    o._capturing = True
+    sizes = []
+    def decode(samples):
+        sizes.append(len(samples))
+        return "première phrase" if len(sizes) == 1 else "deuxième phrase"
+    o.transcriber.transcribe = decode
+    o._tick_partial()
+    assert o._offset == len(first)
+    o.on_release()
+    assert sizes == [len(first), 16000]
+    assert o.injector.typed == ["première phrase deuxième phrase"]
+
+
+def test_release_during_chunk_commit_does_not_duplicate_or_drop_audio():
+    o = make_rt_orch(extra_tail=np.ones(16000, dtype=np.float32))
+    entered, finish = threading.Event(), threading.Event()
+    lengths = []
+    def decode(samples):
+        lengths.append(len(samples))
+        if len(lengths) == 1:
+            entered.set()
+            assert finish.wait(5)
+        return "phrase"
+    o.transcriber.transcribe = decode
+    o._partial_thread = threading.Thread(target=o._tick_partial)
+    o._partial_thread.start()
+    release = threading.Thread(target=o.on_release)
+    try:
+        assert entered.wait(5)
+        release.start()
+        assert o._partial_stop.wait(5)
+    finally:
+        finish.set()
+        release.join(5)
+    assert not release.is_alive()
+    assert lengths == [len(speech_then_silence()), 16000]
+    assert o.injector.typed == ["phrase phrase"]
 
 
 def test_cancel_stops_microphone_without_injecting():
@@ -304,13 +399,42 @@ def test_disabled_preview_does_not_decode_unfinished_speech():
 
 def test_decode_error_cleans_up_and_allows_next_dictation():
     o = make_orch()
-    o.transcriber.transcribe = lambda _: (_ for _ in ()).throw(RuntimeError("decode failed"))
+    o.partial_interval_sec = 60
     o.on_press()
+    o.audio._buf = np.full(8000, .5, dtype=np.float32)
+    o._next_preview = 0
+    o._tick_partial()
+    o.transcriber.transcribe = lambda _: (_ for _ in ()).throw(RuntimeError("decode failed"))
     with pytest.raises(RuntimeError, match="decode failed"):
         o.on_release()
     assert o.overlay.hidden
     assert not o.audio.started
+    assert o._preview_audio is None
     o.transcriber = FakeTranscriber()
     o.on_press()
     o.on_release()
     assert len(o.injector.typed) == 1
+
+
+def test_partial_failure_stops_capture_without_waiting_for_key_release():
+    o = make_orch()
+    o.audio._buf = np.ones(16000, dtype=np.float32)
+    stopped = threading.Event()
+    calls = []
+    def decode(samples):
+        calls.append(len(samples))
+        raise RuntimeError("worker failed")
+    o.transcriber.transcribe = decode
+    o.overlay.hide = stopped.set
+    o.on_press()
+    try:
+        assert stopped.wait(5)
+        assert not o.audio.started and not o._capturing
+        assert calls == [16000] and not o.injector.typed
+        o.on_release()
+        o.transcriber = FakeTranscriber()
+        o.on_press()
+        o.on_release()
+        assert len(o.injector.typed) == 1
+    finally:
+        o.cancel()

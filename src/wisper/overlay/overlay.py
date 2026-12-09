@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ctypes
-import logging
+from collections.abc import Callable
 import math
 import tkinter as tk
 import tkinter.font as tkfont
 
 from PIL import Image, ImageDraw, ImageTk
-
-logger = logging.getLogger(__name__)
 
 _CHROMA = "#010102"
 _CHROMA_RGB = (1, 1, 2)
@@ -167,7 +165,7 @@ class OverlayHUD:
             highlightthickness=0,
         )
         self._canvas.pack()
-        self._root.bind_all("<Escape>", lambda _e: self._root.destroy())
+        self._root.bind("<Escape>", lambda _e: self.hide())
 
         # Pre-generate frames (drop → pill)
         self._morph_frames = _make_morph_frames(self._width, self._height)

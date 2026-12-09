@@ -34,6 +34,10 @@ pub struct TrayState {
     pub model: String,
     pub models: Vec<ModelEntry>,
     pub startup: Option<bool>,
+    #[serde(default)]
+    pub recording: bool,
+    #[serde(default)]
+    pub meeting_busy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

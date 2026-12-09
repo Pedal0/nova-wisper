@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable
 
 import numpy as np
@@ -49,6 +50,7 @@ class Orchestrator:
         max_chunk_sec: float = 12.0,
         sample_rate: int = 16000,
         live_preview: bool = True,
+        error_callback: Callable[[Exception], None] | None = None,
     ) -> None:
         self.audio = audio
         self.transcriber = transcriber
@@ -64,7 +66,8 @@ class Orchestrator:
         self.max_chunk_sec = max_chunk_sec
         self.sample_rate = sample_rate
         self.live_preview = live_preview
-        self._lifecycle_lock = threading.Lock()
+        self.error_callback = error_callback
+        self._lifecycle_lock = threading.RLock()
         self._cancelled = threading.Event()
         self._capturing = False
         self._partial_stop = threading.Event()
@@ -72,6 +75,8 @@ class Orchestrator:
         self._offset = 0          # samples already transcribed and dropped
         self._committed = ""      # transcribed chunks, buffered until key release
         self._last_partial = ""
+        self._preview_audio: np.ndarray | None = None
+        self._next_preview = 0.0
 
     def on_press(self) -> None:
         # A previous release may still be decoding on the hotkey callback thread.
@@ -84,6 +89,8 @@ class Orchestrator:
             self._offset = 0
             self._committed = ""
             self._last_partial = ""
+            self._preview_audio = None
+            self._next_preview = time.monotonic() + self.partial_interval_sec
             self.audio.start()
             self._capturing = True
             self.overlay.show()
@@ -94,11 +101,24 @@ class Orchestrator:
             self._lifecycle_lock.release()
 
     def _partial_loop(self) -> None:
-        while not self._partial_stop.wait(self.partial_interval_sec):
+        # Detect completed phrases promptly even when previews are spaced several seconds apart.
+        while not self._partial_stop.wait(min(.1, self.partial_interval_sec)):
             try:
                 self._tick_partial()
-            except Exception:
+            except Exception as exc:
                 logger.exception("error in partial transcription loop")
+                self._cancelled.set()
+                self._partial_stop.set()
+                failed_thread = threading.current_thread()
+                def abort(error=exc):
+                    with self._lifecycle_lock:
+                        # A release may already have cleaned up this capture.
+                        if self._partial_thread is failed_thread:
+                            self.cancel()
+                            if self.error_callback:
+                                self.error_callback(error)
+                threading.Thread(target=abort, daemon=True).start()
+                return
 
     def _tick_partial(self) -> None:
         """One partial pass: either close a chunk, or refresh the preview.
@@ -108,44 +128,69 @@ class Orchestrator:
         short no matter how long the dictation runs.  Nothing is typed until
         the key is released; the overlay is the live preview.
         """
-        seg = self.audio.snapshot()[self._offset:]
+        seg = self.audio.snapshot(self._offset)
         if seg.size == 0:
             return
 
         if self.realtime_typing:
-            n_sil = int(self.sample_rate * self.silence_sec)
-            # Quiet speech must not be mistaken for a pause by the absolute ceiling.
-            silence_level = min(self.silence_threshold, float(np.sqrt(np.mean(seg ** 2))) * 0.1)
-            if (
-                seg.size > n_sil + self.sample_rate // 2
-                and float(np.sqrt(np.mean(seg[-n_sil:] ** 2))) <= silence_level
-            ):
-                self._commit_chunk(seg, seg.size)
+            limit = int(self.sample_rate * self.max_chunk_sec)
+            split = self._completed_phrase(seg[:limit])
+            if split:
+                self._commit_chunk(seg, split)
                 return
 
             # No pause for too long: force a split at the quietest point —
             # long windows lag AND make the multilingual model drift to the
             # wrong language.
-            if seg.size > int(self.sample_rate * self.max_chunk_sec):
-                self._commit_chunk(seg, self._quietest_split(seg))
+            if seg.size > limit:
+                self._commit_chunk(seg, self._quietest_split(seg[:limit]))
                 return
 
-        if not self.live_preview:
+        if not self.live_preview or time.monotonic() < self._next_preview:
             return
-        text = self.transcriber.transcribe(seg)
-        if text and text != self._last_partial:
+        text = self._decode(seg)
+        self._preview_audio = seg
+        self._next_preview = time.monotonic() + self.partial_interval_sec
+        if text != self._last_partial:
             self._last_partial = text
             self._preview(text)
 
+    def _completed_phrase(self, seg: np.ndarray) -> int:
+        """Find a pause even if speech resumed while the previous decode was running."""
+        hop = max(1, self.sample_rate // 50)
+        frames = seg[:seg.size // hop * hop].reshape(-1, hop)
+        if not frames.size:
+            return 0
+        level = min(self.silence_threshold, float(np.sqrt(np.mean(seg ** 2))) * .1)
+        quiet = np.sqrt(np.mean(frames ** 2, axis=1)) <= level
+        edges = np.diff(np.r_[0, quiet, 0].astype(np.int8))
+        starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+        pauses = ends[((ends - starts) * hop >= self.silence_sec * self.sample_rate)
+                      & (starts * hop >= self.sample_rate // 2)]
+        return int(pauses[-1] * hop) if pauses.size else 0
+
+    def _decode(self, samples: np.ndarray) -> str:
+        if not samples.size or not np.any(samples):
+            return ""
+        previous = self._preview_audio
+        if previous is not None and samples.size >= previous.size and np.array_equal(samples[:previous.size], previous):
+            tail = samples[previous.size:]
+            # Only digital silence is safe to skip; an amplitude cutoff can erase quiet words.
+            if not tail.size or (not np.any(previous[-self.sample_rate // 10:]) and not np.any(tail)):
+                return self._last_partial
+        return self.transcriber.transcribe(samples).strip()
+
     def _commit_chunk(self, seg: np.ndarray, split: int) -> None:
         """Transcribe seg[:split], buffer the text, drop that audio."""
-        text = self.transcriber.transcribe(seg[:split]).strip()
+        text = self._decode(seg[:split])
         self._offset += split
         if text:
             self._committed += (" " if self._committed else "") + text
             logger.debug("Chunk buffered: %r", text)
-            self._last_partial = ""
-            self.overlay.update(self._committed)
+        self._last_partial = ""
+        self._preview_audio = None
+        self._next_preview = time.monotonic() + self.partial_interval_sec
+        self.overlay.update(self._committed)
 
     def _preview(self, text: str) -> None:
         """Overlay shows buffered chunks + the live, self-correcting tail."""
@@ -175,23 +220,27 @@ class Orchestrator:
                 return
             self._capturing = False
             self._partial_stop.set()
+            released = time.perf_counter()
             try:
                 # Stop the microphone immediately, not after a slow model finishes.
-                samples = self.audio.stop()
+                stopped_offset = self._offset
+                samples = self.audio.stop(stopped_offset)
                 self._join_partial()
                 if self._cancelled.is_set():
                     return
                 self.overlay.update("Transcription…")
-                tail = self.transcriber.transcribe(samples[self._offset:]).strip()
+                tail = self._decode(samples[self._offset - stopped_offset:])
                 full = self._committed + (" " if self._committed and tail else "") + tail
             except Exception:
                 logger.exception("Final transcription failed; no text injected")
                 raise
             finally:
                 self._join_partial()
+                self._preview_audio = None
                 self.overlay.hide()
             if not self._cancelled.is_set():
                 self._route(full)
+                logger.info("Dictation finalized in %.3fs (%d characters)", time.perf_counter() - released, len(full))
 
     def _join_partial(self) -> None:
         if self._partial_thread is not None:
@@ -210,6 +259,7 @@ class Orchestrator:
                     self.audio.stop()
             finally:
                 self._join_partial()
+                self._preview_audio = None
                 self.overlay.hide()
 
     def _route(self, full: str) -> None:

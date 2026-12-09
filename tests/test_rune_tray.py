@@ -53,6 +53,8 @@ def test_push_sends_tray_state(monkeypatch):
             {"key": "2.0", "label": "Cohere Transcribe 2.0", "available": False},
         ],
         "startup": True,
+        "recording": False,
+        "meeting_busy": False,
     }
 
 
@@ -92,6 +94,20 @@ def test_startup_click_toggles_registry(monkeypatch):
     assert state["on"] is True and ui.last("tray")["startup"] is True
     tray.handle("startup")
     assert state["on"] is False
+
+
+def test_meeting_items_reach_the_state_and_their_callbacks(monkeypatch):
+    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: False)
+    calls = []
+    ui = RecordingUI()
+    tray, _ = make_tray(ui, on_settings=lambda: calls.append("settings"), on_meetings=lambda: calls.append("meetings"),
+                        on_record=lambda: calls.append("record"), is_recording=lambda: True, is_meeting_busy=lambda: True)
+    tray.refresh()
+    state = ui.last("tray")
+    assert (state["recording"], state["meeting_busy"]) == (True, True)
+    for item in ("settings", "record", "meetings"):
+        tray.handle(item)
+    assert calls == ["settings", "record", "meetings"]
 
 
 def test_quit_calls_on_quit(monkeypatch):

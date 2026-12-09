@@ -25,14 +25,20 @@ const TOOLING_FLAGS: &[&str] =
 struct Dispatcher {
     pill: OverlayHandle<pill::Pill>,
     tray: Option<rune::Tray>,
+    recording: bool,
 }
 
 impl Dispatcher {
-    fn handle(&self, msg: In) {
+    fn handle(&mut self, msg: In) {
         match msg {
             In::PillShow | In::PillHide | In::PillText { .. } | In::PillFlash { .. } => pill::send(&self.pill, msg),
             In::Tray(state) => {
                 if let Some(tray) = &self.tray {
+                    if state.recording != self.recording {
+                        self.recording = state.recording;
+                        let _ = tray.set_icon(tray::icon(state.recording));
+                        tray.set_tooltip(if state.recording { "Nova — enregistrement en cours" } else { "Nova" });
+                    }
                     tray.set_menu(tray::menu(&state));
                 }
             }
@@ -53,7 +59,7 @@ fn main() {
             return vec![WindowSpec::new("nova-pill", preview).into()];
         }
         let host = App::new(spec("Nova", (1.0, 1.0), || (), |_, _| el())).windowless();
-        let dispatcher = Dispatcher { pill: pill::pill_overlay(&host.handle()), tray: tray::create() };
+        let mut dispatcher = Dispatcher { pill: pill::pill_overlay(&host.handle()), tray: tray::create(), recording: false };
         let quit = host.handle();
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines() {

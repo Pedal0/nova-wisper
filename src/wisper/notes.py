@@ -8,6 +8,9 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from tkinter import messagebox
+
+from wisper.meeting_store import write_json
 
 logger = logging.getLogger(__name__)
 
@@ -79,29 +82,33 @@ class NoteManager:
             logger.exception("Could not load notes from %s", self._path)
         return []
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         try:
-            self._path.write_text(
-                json.dumps(self._notes, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except Exception:
+            write_json(self._path, self._notes)
+            return True
+        except OSError as exc:
             logger.exception("Could not save notes to %s", self._path)
+            self._schedule(lambda error=str(exc): messagebox.showerror(
+                "Nova Notes", "Notes non enregistrées sur disque. Copiez le texte avant de fermer.\n" + error,
+                parent=self._win))
+            return False
 
     # ── Public API ────────────────────────────────────────────────────────────
 
     def on_note(self, text: str | None) -> None:
         """Thread-safe.  text=None → just open notepad.  text=str → save + open."""
-        if text:
-            entry = {
-                "id": str(uuid.uuid4()),
-                "text": text.strip(),
-                "created_at": datetime.now().isoformat(timespec="seconds"),
-            }
-            self._notes.append(entry)
-            self._save()
-            logger.debug("Note saved: %r", text)
-        self._schedule(self._open_or_refresh)
+        def add_note():
+            if text:
+                entry = {
+                    "id": str(uuid.uuid4()),
+                    "text": text.strip(),
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                }
+                self._notes.append(entry)
+                if self._save():
+                    logger.debug("Note saved: %r", text)
+            self._open_or_refresh()
+        self._schedule(add_note)
 
     def open_window(self) -> None:
         """Thread-safe: open or bring the notepad to the front."""
@@ -342,11 +349,13 @@ class NoteManager:
                 note["text"] = new_text
                 note["edited_at"] = datetime.now().isoformat(timespec="seconds")
                 break
-        self._save()
-        logger.debug("Note edited: %r", new_text)
-        self._refresh_list()
+        if self._save():
+            logger.debug("Note edited: %r", new_text)
+            self._refresh_list()
 
     def _delete(self, note_id: str) -> None:
+        previous = self._notes
         self._notes = [n for n in self._notes if n.get("id") != note_id]
-        self._save()
+        if not self._save():
+            self._notes = previous
         self._refresh_list()

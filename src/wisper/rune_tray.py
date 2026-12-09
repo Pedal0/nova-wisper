@@ -23,6 +23,11 @@ class RuneTray:
         current_model: Callable[[], str] | None = None,
         model_available: Callable[[str], bool] | None = None,
         on_model: Callable[[str], None] | None = None,
+        on_settings: Callable[[], None] | None = None,
+        on_meetings: Callable[[], None] | None = None,
+        on_record: Callable[[], None] | None = None,
+        is_recording: Callable[[], bool] = lambda: False,
+        is_meeting_busy: Callable[[], bool] = lambda: False,
         *,
         ui,
     ) -> None:
@@ -31,6 +36,8 @@ class RuneTray:
         self._on_notes, self._on_launcher = on_notes, on_launcher
         self._startup_cmd = startup_cmd
         self._on_pause_toggle, self._on_model = on_pause_toggle, on_model
+        self._on_settings, self._on_meetings, self._on_record = on_settings, on_meetings, on_record
+        self._is_recording, self._is_meeting_busy = is_recording, is_meeting_busy
         self._models = models or []
         self._current_model = current_model or (lambda: "")
         self._model_available = model_available or (lambda key: True)
@@ -50,9 +57,15 @@ class RuneTray:
             model=self._current_model(),
             models=[{"key": k, "label": label, "available": self._model_available(k)} for k, label in self._models],
             startup=startup_enabled() if self._startup_cmd else None,
+            recording=self._is_recording(),
+            meeting_busy=self._is_meeting_busy(),
         )
 
     def run_detached(self) -> None:
+        self.push()
+
+    def refresh(self) -> None:
+        """Meetings changed (recording started or stopped): redraw the menu."""
         self.push()
 
     def stop(self) -> None:
@@ -71,6 +84,12 @@ class RuneTray:
             target = not self._paused
             self._run_busy("pausing" if target else "resuming", lambda: self._on_pause_toggle(target),
                            on_success=lambda: setattr(self, "_paused", target))
+        elif item_id == "settings" and self._on_settings:
+            self._on_settings()
+        elif item_id == "record" and self._on_record:
+            self._on_record()
+        elif item_id == "meetings" and self._on_meetings:
+            self._on_meetings()
         elif item_id == "notes" and self._on_notes:
             self._on_notes()
         elif item_id == "apps" and self._on_launcher:

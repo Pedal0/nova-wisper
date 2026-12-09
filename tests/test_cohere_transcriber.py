@@ -36,8 +36,10 @@ def test_empty_weight_is_not_a_valid_model(tmp_path):
     ("cuda", True, True, "cuda", "bfloat16"),
     ("cuda", True, False, "cuda", "float32"),
 ])
-def test_local_clean_french_inference_and_reload(
-    tmp_path, monkeypatch, device, cuda, bf16, expected_device, expected_dtype,
+@pytest.mark.parametrize("language, spoken, expected_language", [("fr", "Bonjour.", "fr"), ("en", "Hello.", "en"),
+                                                               ("auto", "Hello, bonjour.", None)])
+def test_local_inference_language_and_reload(
+    tmp_path, monkeypatch, device, cuda, bf16, expected_device, expected_dtype, language, spoken, expected_language,
 ):
     model_files(tmp_path, COHERE_FILES)
     torch = MagicMock()
@@ -50,7 +52,7 @@ def test_local_clean_french_inference_and_reload(
     processor = MagicMock()
     inputs = {"input_features": object(), "audio_chunk_index": [(0, None)]}
     processor.apply_transcription_request.return_value.to.return_value = inputs
-    processor.decode.return_value = [" Bonjour. "]
+    processor.decode.return_value = [" " + spoken + " "]
     Model = MagicMock()
     Model.from_pretrained.return_value = model
     Processor = MagicMock()
@@ -58,15 +60,16 @@ def test_local_clean_french_inference_and_reload(
     monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(
         CohereAsrV2ForConditionalGeneration=Model, CohereAsrV2Processor=Processor))
 
-    t = CohereTranscriber(str(tmp_path), device=device)
+    t = create_transcriber(Config(backend="cohere", cohere_model_dir=str(tmp_path), device=device,
+                                 language=language, fallback_to_parakeet=False), tmp_path)
     assert Model.from_pretrained.call_args.kwargs["local_files_only"] is True
     assert Model.from_pretrained.call_args.kwargs["use_kernels"] is False
     assert Model.from_pretrained.call_args.kwargs["attn_implementation"] == "sdpa"
     assert Model.from_pretrained.call_args.kwargs["dtype"] == getattr(torch, expected_dtype)
     model.to.assert_called_once_with(expected_device)
     assert Processor.from_pretrained.call_args.kwargs["local_files_only"] is True
-    assert t.transcribe(np.ones(16000, dtype=np.float32)) == "Bonjour."
-    assert processor.apply_transcription_request.call_args.kwargs == dict(language="fr", transcript_mode="clean")
+    assert t.transcribe(np.ones(16000, dtype=np.float32)) == spoken
+    assert processor.apply_transcription_request.call_args.kwargs == dict(language=expected_language, transcript_mode="clean")
     assert processor.decode.call_args.kwargs["audio_chunk_index"] == [(0, None)]
     t.load()
     assert Model.from_pretrained.call_count == 1

@@ -13,6 +13,9 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from tkinter import messagebox
+
+from wisper.meeting_store import write_json
 
 logger = logging.getLogger(__name__)
 
@@ -275,14 +278,14 @@ class AppLauncher:
             logger.exception("Could not load launcher data from %s", self._path)
         return {"llm": dict(_DEFAULT_LLM), "apps": []}
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         try:
-            self._path.write_text(
-                json.dumps(self._data, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except Exception:
+            write_json(self._path, self._data)
+            return True
+        except OSError as exc:
             logger.exception("Could not save launcher data to %s", self._path)
+            messagebox.showerror("App Launcher", "Modifications non enregistrées.\n" + str(exc), parent=self._win)
+            return False
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -497,9 +500,12 @@ class AppLauncher:
             entries[key] = entry
 
         def _save_llm() -> None:
+            previous = self._llm.copy()
             for key, entry in entries.items():
                 self._llm[key] = entry.get().strip()
-            self._save()
+            if not self._save():
+                self._data["llm"] = previous
+                return
             if self._status_var:
                 if self._status_label:
                     self._status_label.config(fg=_SAVE_FG)
@@ -664,7 +670,9 @@ class AppLauncher:
             if exe:
                 entry["exe"] = exe
             self._apps.append(entry)
-            self._save()
+            if not self._save():
+                self._apps.remove(entry)
+                return
             name_var.set("")
             path_var.set("")
             exe_var.set("")
@@ -739,8 +747,11 @@ class AppLauncher:
             )
 
     def _remove_app(self, name: str) -> None:
+        previous = self._apps
         self._data["apps"] = [a for a in self._apps if a["name"] != name]
-        self._save()
+        if not self._save():
+            self._data["apps"] = previous
+            return
         self._refresh_app_list()
         if self._status_var and self._status_label:
             self._status_label.config(fg=_STAMP_FG)

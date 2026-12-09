@@ -37,7 +37,8 @@ class HotkeyListener:
         on_release: Callable[[], None],
     ) -> None:
         self._hotkey = hotkey
-        self._names = _ALIASES.get(hotkey.lower(), frozenset({hotkey.lower()}))
+        name = keyboard.normalize_name(hotkey).lower()
+        self._names = _ALIASES.get(name, frozenset({name}))
         self._on_press = on_press
         self._on_release = on_release
         self._held = False

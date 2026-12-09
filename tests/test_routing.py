@@ -10,10 +10,6 @@ Run with:  uv run pytest tests/test_routing.py -v
 """
 from __future__ import annotations
 
-import re
-
-import pytest
-
 from wisper.orchestrator import _NOTE_RE, _NOVA_PREFIX_RE
 
 

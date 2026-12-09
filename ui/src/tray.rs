@@ -24,10 +24,21 @@ pub fn menu(state: &TrayState) -> Vec<TrayItem> {
             TrayItem::check(format!("model:{}", m.key), label, m.key == state.model).enabled(idle && m.available)
         })
         .collect::<Vec<_>>();
+    let listening = if state.meeting_busy {
+        "Dictée suspendue · réunion"
+    } else if state.listening {
+        "Écoute : activée"
+    } else {
+        "Écoute : désactivée"
+    };
+    let record = if state.recording { "Arrêter l’enregistrement" } else { "Enregistrer une réunion" };
     let mut items = vec![
-        TrayItem::action("listening", if state.listening { "Écoute : activée" } else { "Écoute : désactivée" }),
+        TrayItem::action("listening", listening),
         TrayItem::submenu("Modèle", models),
         TrayItem::Separator,
+        TrayItem::action("record", record).enabled(state.recording || !state.meeting_busy),
+        TrayItem::action("meetings", "Réunions enregistrées"),
+        TrayItem::action("settings", "Paramètres"),
         TrayItem::action("notes", "Notes"),
         TrayItem::action("apps", "Applications"),
         TrayItem::Separator,
@@ -41,18 +52,19 @@ pub fn menu(state: &TrayState) -> Vec<TrayItem> {
     items
 }
 
-/// A teal disc with a light core, 32×32 straight RGBA.
-fn icon() -> TrayIcon {
+/// The tkinter tray's disc, blue, or red while a meeting records; 32×32 straight RGBA.
+pub fn icon(recording: bool) -> TrayIcon {
     let n = 32usize;
     let mut px = vec![0u8; n * n * 4];
+    let disc = if recording { [220, 65, 65, 255] } else { [80, 140, 255, 255] };
     for y in 0..n {
         for x in 0..n {
             let (dx, dy) = (x as f32 - 15.5, y as f32 - 15.5);
             let d = (dx * dx + dy * dy).sqrt();
-            let rgba = if d < 5.0 {
-                [233, 238, 236, 255]
-            } else if d < 14.5 {
-                [14, 124, 134, 255]
+            let rgba = if (dx * dx + (dy + 2.0) * (dy + 2.0)).sqrt() < 5.0 {
+                [255, 255, 255, 210]
+            } else if d < 13.0 {
+                disc
             } else {
                 continue;
             };
@@ -64,7 +76,7 @@ fn icon() -> TrayIcon {
 
 /// The tray icon; until Nova's first state arrives it only offers "Quitter".
 pub fn create() -> Option<Tray> {
-    let tray = Tray::new(TraySpec::new("nova", "Nova", icon()), |event| {
+    let tray = Tray::new(TraySpec::new("nova", "Nova", icon(false)), |event| {
         if let TrayEvent::Menu(id) = event {
             emit(&Out::Tray { id });
         }
@@ -98,6 +110,8 @@ mod tests {
                 ModelEntry { key: "2.0".into(), label: "Cohere Transcribe 2.0".into(), available: false },
             ],
             startup: None,
+            recording: false,
+            meeting_busy: false,
         }
     }
 
@@ -118,6 +132,18 @@ mod tests {
         assert!(matches!(find(&menu, "model:parakeet"), Some(TrayItem::Check { enabled: true, checked: false, .. })));
         assert!(find(&menu, "startup").is_none());
         assert!(find(&menu, "quit").is_some());
+    }
+
+    #[test]
+    fn meeting_items_follow_recording() {
+        let idle = menu(&state());
+        assert!(matches!(find(&idle, "record"), Some(TrayItem::Action { label, enabled: true, .. }) if label == "Enregistrer une réunion"));
+        assert!(find(&idle, "settings").is_some() && find(&idle, "meetings").is_some());
+        let recording = menu(&TrayState { recording: true, meeting_busy: true, ..state() });
+        assert!(matches!(find(&recording, "record"), Some(TrayItem::Action { label, enabled: true, .. }) if label == "Arrêter l’enregistrement"));
+        assert!(matches!(find(&recording, "listening"), Some(TrayItem::Action { label, .. }) if label == "Dictée suspendue · réunion"));
+        let processing = menu(&TrayState { recording: false, meeting_busy: true, ..state() });
+        assert!(matches!(find(&processing, "record"), Some(TrayItem::Action { enabled: false, .. })));
     }
 
     #[test]

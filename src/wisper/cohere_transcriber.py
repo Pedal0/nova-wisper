@@ -17,7 +17,7 @@ class CohereTranscriber:
 
     backend = "cohere"
 
-    def __init__(self, model_dir: str, *, device: str = "cpu", language: str = "fr",
+    def __init__(self, model_dir: str, *, device: str = "cpu", language: str = "auto",
                  transcript_mode: str = "clean", num_threads: int = 4, variant: str = "nano") -> None:
         self._dir = Path(model_dir)
         self._device = device

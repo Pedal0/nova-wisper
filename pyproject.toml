@@ -4,7 +4,7 @@ version = "0.2.0"
 description = "Local Windows voice dictation — push-to-talk speech-to-text"
 requires-python = ">=3.11"
 dependencies = [
-    "sherpa-onnx>=1.10.0",
+    "sherpa-onnx>=1.13.2",
     "sounddevice>=0.4.6",
     "numpy>=1.26",
     "keyboard>=0.13.5",
@@ -12,21 +12,27 @@ dependencies = [
     "pystray>=0.19.5",
     "pillow>=10.0",
     "pyyaml>=6.0",
+    # Required by the Windows sherpa-onnx wheel (missing from its index metadata).
     "sherpa-onnx-core>=1.13.2",
 ]
 
 [project.optional-dependencies]
+meetings = [
+    "PyAudioWPatch==0.2.12.9; sys_platform == 'win32'",
+    "scipy>=1.15",
+    "av>=16",  # Streaming decoding of existing Teams audio/video recordings.
+]
 cohere = [
     "torch>=2.6",
     # Cohere ASR v2 is not in a stable Transformers release yet.
     "transformers @ https://github.com/huggingface/transformers/archive/5c741e5558569b9059500f36d03ac7d8af90c415.zip",
-    "librosa>=0.11",
 ]
 dev = [
     "pytest>=8.0",
     # Tcl/Tk 9 embedded resources (Python 3.14 on Windows).
     "pyinstaller>=6.22.3",
     "soundfile>=0.14.0",
+    "scipy>=1.15",
     "psutil>=6.0",
 ]
 

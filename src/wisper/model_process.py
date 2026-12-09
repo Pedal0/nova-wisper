@@ -6,6 +6,7 @@ process is the only reliable way to give that memory back.
 from __future__ import annotations
 
 import multiprocessing as mp
+import logging
 from pathlib import Path
 import threading
 import time
@@ -61,7 +62,11 @@ class ModelProcess:
                 if time.monotonic() > deadline:
                     raise TimeoutError("The transcription engine is not responding.")
             ok, result = connection.recv()
+        except InterruptedError:
+            raise
         except (EOFError, OSError) as exc:
+            if connection is not self._connection:
+                raise InterruptedError("Dictation suspended") from exc
             raise RuntimeError("The transcription process stopped.") from exc
         if not ok:
             raise RuntimeError(result)
@@ -71,8 +76,19 @@ class ModelProcess:
         with self._state_lock:
             self._enabled = True
 
+    def preload(self):
+        """Warm the engine without blocking the UI or reopening a paused process."""
+        def prepare():
+            try:
+                self._load()
+            except InterruptedError:
+                pass
+            except Exception:
+                logging.getLogger(__name__).exception("Dictation preloading failed")
+        threading.Thread(target=prepare, daemon=True).start()
+
     def load(self):
-        """Start the engine now (startup, resume, model switch) rather than on first dictation."""
+        """Start the engine now (explicit model switch) rather than on first dictation."""
         self.resume()
         self._load()
 
@@ -97,12 +113,16 @@ class ModelProcess:
             try:
                 self.backend = self._receive(connection, 180)
             except Exception:
-                self.unload()
+                with self._state_lock:
+                    # An interrupted preload must not undo a newer resume request.
+                    if connection is self._connection:
+                        self.unload()
                 raise
 
     def transcribe(self, samples, sample_rate=16000):
         with self._lock:
             self._load()
+            connection = None
             try:
                 with self._state_lock:
                     if not self._enabled or self._connection is None:
@@ -111,7 +131,9 @@ class ModelProcess:
                 connection.send((samples, sample_rate))
                 return self._receive(connection, 180)
             except Exception:
-                self.unload()
+                with self._state_lock:
+                    if connection is not None and connection is self._connection:
+                        self.unload()
                 raise
 
     def unload(self):

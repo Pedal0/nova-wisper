@@ -1,0 +1,227 @@
+"""Concurrent capture/ASR checkpoints and reusable, consented summary batches."""
+import json
+import re
+import threading
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from wisper.config import Config
+from wisper.meeting_capture import MeetingRecorder, TrackWriter
+from wisper.meeting_store import create_meeting, read_json, read_meeting, recover_meeting, write_json
+from wisper.meeting_summary import generate_minutes, follow_minutes
+from wisper.meeting_worker import diarize_chunk, run_meeting
+
+
+def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, monkeypatch):
+    folder = create_meeting(tmp_path)
+    track = {"source": "microphone", "rate": 16000, "channels": 1, "chunks": []}
+    capture = {"version": 1, "state": "recording", "duration": 0, "tracks": [track], "warnings": []}
+    save_capture = lambda: write_json(folder / "capture.json", capture)
+    writer = TrackWriter(folder, track, save_capture, seconds=1)
+    save_capture()
+    cancel = threading.Event()
+    checkpoints = [threading.Event() for _ in range(3)]
+    loads, decodes, unloads = [], [], []
+    monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
+    def checkpoint(path, data):
+        write_json(path, data)
+        count = sum(s.get("done", False) for s in data["segments"])
+        if count:
+            checkpoints[count - 1].set()
+    monkeypatch.setattr("wisper.meeting_worker.write_json", checkpoint)
+    def engine(config, root):
+        assert config.language == "auto" and config.cohere_model == "2.0"
+        loads.append(True)
+        def decode(audio):
+            decodes.append(audio.size)
+            return f"Passage numéro {len(decodes)}"
+        return SimpleNamespace(transcribe=decode, unload=lambda: unloads.append(True))
+    monkeypatch.setattr("wisper.transcriber.create_transcriber", engine)
+    worker = threading.Thread(target=run_meeting, args=(folder, tmp_path, Config(), cancel, True))
+    worker.start()
+    try:
+        capture["duration"] = 1.5
+        writer.append(np.full(24000, 1000, dtype="<i2").tobytes(), 0)
+        save_capture()
+        assert checkpoints[0].wait(10)
+        first = read_meeting(folder / "meeting.json")
+        assert first["state"] == "recording" and worker.is_alive()
+        assert len(first["segments"]) == 1  # The half-written second WAV is not diarized.
+        first_id = first["segments"][0]["id"]
+        capture["duration"] = 2.5
+        writer.append(np.full(16000, 1000, dtype="<i2").tobytes(), 1.5)
+        save_capture()
+        assert checkpoints[1].wait(10)
+        assert len(read_meeting(folder / "meeting.json")["segments"]) == 2
+        writer.close()
+        capture["state"] = "recorded"
+        save_capture()
+        worker.join(10)
+        result = read_meeting(folder / "meeting.json")
+        assert not worker.is_alive() and result["state"] == "ready"
+        assert len(result["segments"]) == 3 and result["segments"][0]["id"] == first_id
+        assert result["segments"][-1]["end"] == 2.5
+        assert len(loads) == len(unloads) == 1 and len(decodes) == 3
+        assert result["processed_until"] == 2.5
+        run_meeting(folder, tmp_path, Config(), threading.Event())
+        assert len(loads) == 1 and len(decodes) == 3
+    finally:
+        cancel.set()
+        worker.join(10)
+        writer.close()
+
+
+def test_diarization_pads_native_windows_without_extending_audio_timestamps(tmp_path, monkeypatch):
+    samples = np.ones(round(10.9 * 16000), dtype=np.float32)
+    monkeypatch.setattr("wisper.meeting_worker.audio_window", lambda *args: samples)
+    received = []
+    def process(audio):
+        received.append(audio)
+        return SimpleNamespace(sort_by_start_time=lambda: [
+            SimpleNamespace(start=8, end=11, speaker=0), SimpleNamespace(start=15, end=19, speaker=1)])
+    data = {"segments": [], "speakers": {}, "warnings": []}
+    chunk = {"start": 560, "duration": 10, "file": "system-00056.wav"}
+    diarize_chunk(tmp_path, data, chunk, {"source": "system"}, SimpleNamespace(process=process), None, {})
+    assert len(received[0]) == 20 * 16000
+    np.testing.assert_array_equal(received[0][:len(samples)], samples)
+    assert not received[0][len(samples):].any()
+    assert len(data["segments"]) == 1
+    assert data["segments"][0]["start"] == pytest.approx(567.4)
+    assert data["segments"][0]["end"] == 570
+    assert data["segments"][0]["audio_end"] == 10
+
+
+def test_capture_checkpoint_never_overwrites_transcription_and_recovery_keeps_both(tmp_path):
+    folder = create_meeting(tmp_path)
+    recorder = MeetingRecorder(folder)
+    recorder.started = time.perf_counter()
+    recorder._data = read_meeting(folder / "meeting.json")
+    track = {"source": "system", "rate": 16000, "channels": 1, "chunks": []}
+    recorder._data["tracks"] = [track]
+    writer = TrackWriter(folder, track, recorder._save)
+    writer.append(np.full(8000, 1000, dtype="<i2").tobytes(), 0)
+    result = read_meeting(folder / "meeting.json")
+    result.update(speakers={"a": {"name": "Alice"}}, segments=[
+        {"id": "kept", "source": "system", "speaker": "a", "text": "Déjà transcrit", "start": 0, "end": .5, "done": True}])
+    write_json(folder / "meeting.json", result)
+    recorder._save()
+    assert read_meeting(folder / "meeting.json")["segments"] == result["segments"]
+    recovered = recover_meeting(folder)
+    assert recovered["segments"] == result["segments"]
+    assert recovered["tracks"][0]["chunks"][0]["frames"] == 8000
+    assert recovered["tracks"][0]["chunks"][0]["closed"]
+    assert read_meeting(folder / "meeting.json")["state"] == "interrupted"
+    writer.close()
+
+
+def summary_document():
+    return {"version": 1, "title": "Projet", "created_at": "2026-12-09T10:00:00+01:00",
+            "processed_until": 119, "speakers": {"a": {"name": "Alice"}, "b": {"name": "Bob"}},
+            "segments": [{"id": "s1", "text": "Première décision", "speaker": "a", "start": 0, "end": 5, "done": True}]}
+
+
+def summary_response(payload):
+    value = json.loads(payload)
+    if "transcript" in value:
+        ids = re.findall(r"^\[([^\]]+)\]", value["transcript"], re.MULTILINE)
+    else:
+        ids = list(dict.fromkeys(source for part in value["partial_minutes"] for d in part["decisions"] for source in d["sources"]))
+    return {"summary": "Point projet", "context": "Préparation", "decisions": [{"text": "Décision", "sources": ids}], "actions": []}
+
+
+def test_minutes_reuse_closed_sections_and_merges_but_invalidate_edits_and_destination(monkeypatch):
+    data, cache, requests, approvals = summary_document(), {"version": 1}, [], []
+    cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
+    def request(config, key, payload):
+        requests.append(payload)
+        return summary_response(payload)
+    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    def generate(partial=True, config=cfg):
+        return generate_minutes(data, config, "", threading.Event(), cache=cache, partial=partial,
+                                approve=lambda payload: approvals.append(payload) or True)
+    assert generate() is None and not requests
+    data["processed_until"] = 120
+    assert generate()["decisions"][0]["sources"] == ["s1"]
+    assert len(requests) == 1
+    data["segments"].append({"id": "s2", "text": "Deuxième décision", "speaker": "b", "start": 125, "end": 130, "done": True})
+    data["processed_until"] = 240
+    generate()
+    assert len(requests) == 3  # Only the new section and its merge; the known roster is stable.
+    data["segments"].append({"id": "s3", "text": "Fin", "speaker": "a", "start": 245, "end": 250, "done": True})
+    generate(partial=False)
+    assert len(requests) == 5  # First pair's merge is reused for the final tail.
+    assert requests == approvals
+    generate(partial=False)
+    assert len(requests) == 5
+    data["segments"][0]["text"] = "Décision corrigée"
+    generate(partial=False)
+    assert len(requests) == 6  # Same validated summary means cached reductions remain applicable.
+    data["speakers"]["a"]["name"] = "Alicia"
+    generate(partial=False)
+    assert len(requests) == 11  # Roster changes invalidate all requests that carried those names.
+    generate(partial=False, config=Config(summary_base_url="http://localhost:9000/v1", summary_model="test"))
+    assert len(requests) == 16
+
+
+def test_action_owner_can_be_a_participant_speaking_in_another_section(monkeypatch):
+    data = summary_document()
+    data["segments"][0]["text"] = "Bob doit préparer le document."
+    cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
+    def request(config, key, payload):
+        assert json.loads(payload)["participants"] == {"a": "Alice", "b": "Bob"}
+        return {"summary": "Document", "context": "Projet", "decisions": [],
+                "actions": [{"task": "Préparer le document", "sources": ["s1"], "owners": ["b"], "due": None}]}
+    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    assert generate_minutes(data, cfg, "", threading.Event())["actions"][0]["owners"] == ["b"]
+
+
+def test_failed_summary_merge_keeps_successful_sections_and_requires_confirmation_to_retry(tmp_path, monkeypatch):
+    data = summary_document()
+    data["segments"].append({"id": "s2", "text": "Suite", "speaker": "b", "start": 125, "end": 130})
+    cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
+    cache, requests = {"version": 1}, []
+    def request(config, key, payload):
+        requests.append(payload)
+        if "partial_minutes" in json.loads(payload):
+            raise RuntimeError("API indisponible")
+        return summary_response(payload)
+    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    with pytest.raises(RuntimeError):
+        generate_minutes(data, cfg, "", threading.Event(), cache=cache,
+                         checkpoint=lambda value: write_json(tmp_path / "cache.json", value))
+    saved = read_json(tmp_path / "cache.json")
+    assert len(saved["entries"]) == 2 and len(requests) == 3
+    with pytest.raises(InterruptedError):
+        generate_minutes(data, cfg, "", threading.Event(), cache=saved, approve=lambda payload: False)
+    assert len(requests) == 3
+
+
+def test_summary_follows_transcription_and_only_finishes_when_ready(tmp_path, monkeypatch):
+    folder = create_meeting(tmp_path)
+    data = read_meeting(folder / "meeting.json")
+    data.update(summary_document(), state="processing", processed_until=120)
+    data["segments"][0]["source"] = "microphone"
+    write_json(folder / "meeting.json", data)
+    cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
+    saved, cancel = threading.Event(), threading.Event()
+    requests, results = [], []
+    monkeypatch.setattr("wisper.meeting_summary._request", lambda cfg, key, payload: requests.append(payload) or summary_response(payload))
+    def progress(value):
+        if value.startswith("CR provisoire enregistré"):
+            saved.set()
+    thread = threading.Thread(target=lambda: results.append(follow_minutes(folder, cfg, "", cancel, progress, lambda payload: True)))
+    thread.start()
+    try:
+        assert saved.wait(5)
+        assert thread.is_alive() and not results
+        assert "Brouillon provisoire" in read_json(folder / "minutes-cache.json")["draft_text"]
+        data.update(state="ready", transcription_state="ready")
+        write_json(folder / "meeting.json", data)
+        thread.join(5)
+        assert not thread.is_alive() and len(results) == len(requests) == 1
+    finally:
+        cancel.set()
+        thread.join(5)

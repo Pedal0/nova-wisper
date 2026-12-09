@@ -19,10 +19,139 @@ from wisper.meeting_summary import follow_minutes, minutes_html, minutes_text, t
 from wisper.windows_ui import text_area, window
 
 
+class _Var:
+    """tk.StringVar's get/set without a Tk display."""
+    def __init__(self, value=""):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        self.value = value
+
+
+class _Tree:
+    """The ttk.Treeview calls MeetingManager makes; rows in display order, for the Rune window."""
+    def __init__(self):
+        self.rows, self.selected, self.version = {}, (), 0
+
+    def get_children(self):
+        return tuple(self.rows)
+
+    def exists(self, iid):
+        return iid in self.rows
+
+    def item(self, iid, option=None, values=None):
+        if values is None:
+            return self.rows[iid] if option == "values" else {"values": self.rows[iid]}
+        self.rows[iid] = tuple(values)
+        self.version += 1
+
+    def insert(self, parent, index, iid, values):
+        self.rows[iid] = tuple(values)
+        self.move(iid, parent, index)
+        self.version += 1
+        return iid
+
+    def move(self, iid, parent, index):
+        order = [key for key in self.rows if key != iid]
+        order.insert(len(order) if index == "end" else index, iid)
+        if list(self.rows) != order:
+            self.rows = {key: self.rows[key] for key in order}
+            self.version += 1
+
+    def delete(self, *iids):
+        for iid in iids:
+            self.rows.pop(iid, None)
+        self.selected = tuple(iid for iid in self.selected if iid in self.rows)
+        self.version += 1
+
+    def selection(self):
+        return self.selected
+
+    def selection_set(self, iid):
+        self.selected = (iid,) if iid in self.rows else ()
+
+
+class _Text:
+    """The tk.Text calls on the summary. `rev` moves only when Nova replaces the text, never on the user's typing."""
+    def __init__(self):
+        self.text, self.rev, self.readonly, self.modified = "", 0, False, False
+
+    def get(self, start="1.0", end="end-1c"):
+        return self.text
+
+    def delete(self, start, end=None):
+        self.text = ""
+        self.rev += 1
+
+    def insert(self, index, text):
+        self.text = self.text + text if index == "end" else text + self.text
+        self.rev += 1
+
+    def configure(self, state=None):
+        if state is not None:
+            self.readonly = state == "disabled"
+
+    def edit_modified(self, flag=None):
+        if flag is None:
+            return self.modified
+        self.modified = flag
+
+    def edit_reset(self):
+        pass
+
+    def typed(self, text):
+        self.text, self.modified = text, True
+
+
+class _Book:
+    def __init__(self):
+        self.tab = 0
+
+    def select(self, index):
+        self.tab = index
+
+
+class _Button:
+    def __init__(self):
+        self.options = {}
+
+    def configure(self, **options):
+        self.options.update(options)
+
+
+class _Window:
+    """Whether the Rune window is shown; the clipboard owner is the hidden Tk root."""
+    def __init__(self, root):
+        self.root, self.shown = root, True
+
+    def winfo_exists(self):
+        return True
+
+    def state(self):
+        return "normal" if self.shown else "withdrawn"
+
+    def withdraw(self):
+        self.shown = False
+
+    def deiconify(self):
+        self.shown = True
+
+    def lift(self):
+        pass
+
+    def winfo_id(self):
+        return self.root.winfo_id()
+
+
 class MeetingManager:
-    def __init__(self, schedule, tk_root, root, get_config, resources, on_change=lambda: None):
+    def __init__(self, schedule, tk_root, root, get_config, resources, on_change=lambda: None, publish=None):
         self.schedule, self.tk_root, self.root = schedule, tk_root, root
         self.get_config, self.resources, self.on_change = get_config, resources, on_change
+        # Set when Rune draws the main window: the widgets below become stand-ins and their state is published.
+        self.publish, self._published, self._sent = publish, None, (None, None)
         self.win = self.preflight = None
         self.recorder = self.probe = self.process = None
         self.active_folder = self.selected = None
@@ -33,8 +162,9 @@ class MeetingManager:
         self.summary_folder = None
         self.cancel = threading.Event()
         self.job_cancel = None
-        self.status = tk.StringVar(value="Prêt à enregistrer")
-        self.summary_status = tk.StringVar(value="")
+        variable = _Var if publish else tk.StringVar
+        self.status = variable(value="Prêt à enregistrer")
+        self.summary_status = variable(value="")
         self._summary_dirty = False
         self._mtime = None
         self._closing = threading.Event()
@@ -58,7 +188,70 @@ class MeetingManager:
 
     def _error(self, exc):
         self.status.set(str(exc))
-        messagebox.showerror("Nova Réunions", str(exc), parent=self.win if self.win and self.win.winfo_exists() else self.tk_root)
+        messagebox.showerror("Nova Réunions", str(exc), parent=self._parent())
+
+    def _parent(self):
+        """The dialogs' parent: the tkinter window, else the hidden Tk root."""
+        return self.win if not self.publish and self.win and self.win.winfo_exists() else self.tk_root
+
+    def _attach(self, dialog):
+        if self.publish:
+            # No tk window to sit above: keep consent, approval and confirmations in front of the Rune window.
+            dialog.attributes("-topmost", True)
+            dialog.lift()
+            dialog.focus_force()
+        elif self.win and self.win.winfo_exists():
+            dialog.transient(self.win)
+
+    def _publish(self, open_=False):
+        """Sends the Rune window what changed; the transcript and the summary text only when they did."""
+        if not self.publish or not self.win:
+            return
+        def first(tree):
+            return tree.selected[0] if tree.selected else None
+        state = {
+            "recording": self.recording, "busy": self.busy, "probing": self.probe is not None,
+            "status": self.status.get(), "summary_status": self.summary_status.get(),
+            "levels": {source: meter.get("value", 0) for source, meter in self.meters.items()},
+            "items": [{"id": iid, "title": values[0], "state": values[1]} for iid, values in self.list.rows.items()],
+            "selected": first(self.list), "segment": first(self.segments), "tab": self.book.tab,
+            "summary_rev": self.summary.rev, "readonly": self.summary.readonly,
+        }
+        message = dict(state, open=open_)
+        if open_ or self._sent[0] != self.segments.version:
+            message["segments"] = [{"id": iid, "when": values[0], "speaker": values[1], "text": values[2]}
+                                   for iid, values in self.segments.rows.items()]
+        if open_ or self._sent[1] != self.summary.rev:
+            message["summary"] = self.summary.text
+        if not open_ and state == self._published and len(message) == len(state) + 1:
+            return
+        self._published, self._sent = state, (self.segments.version, self.summary.rev)
+        self.publish(message)
+
+    def handle(self, event):
+        """A Rune window event, on the Tk thread. Buttons reach the same entry points, gates included, as tkinter's."""
+        kind = event.get("e")
+        if kind == "meeting.select" and self.list.exists(event.get("id")):
+            self.list.selection_set(event["id"])
+            self._select()
+        elif kind == "meeting.segment":
+            self.segments.selection_set(event.get("id"))
+        elif kind == "meeting.tab":
+            self.book.select(1 if event.get("index") == 1 else 0)
+        elif kind == "meeting.summary":
+            if self.selected and event.get("id") == self.selected.name and not self.summary.readonly:
+                self.summary.typed(event.get("text", ""))
+                self._summary_modified()
+        elif kind == "meeting.action":
+            actions = {"record": lambda: self._stop_recording() if self.recording else self._preflight(),
+                       "import": self._import, "delete": self._delete, "resume": self._resume, "cancel": self._cancel,
+                       "listen": self._listen, "edit": self._edit, "name": self._name_speaker, "generate": self._generate,
+                       "save_summary": self._save_summary, "copy": self._copy, "export": self._export,
+                       "translate": self._translate, "hide": self._hide}
+            action = actions.get(event.get("id"))
+            if action:
+                action()
+        self._publish()
 
     def _background(self, job, done=lambda value: None, failed=None, wait_on_close=True):
         def run():
@@ -87,6 +280,16 @@ class MeetingManager:
         self.schedule(self._stop_recording if self.recording else self._preflight)
 
     def _open(self):
+        if self.publish:
+            if not self.win:
+                self.win = _Window(self.tk_root)
+                self.list, self.segments, self.summary, self.book = _Tree(), _Tree(), _Text(), _Book()
+                self.record_button, self.import_button = _Button(), _Button()
+                self.meters = {"microphone": {}, "system": {}}
+            self.win.deiconify()
+            self._refresh_list()
+            self._publish(open_=True)
+            return
         if self.win and self.win.winfo_exists():
             self.win.deiconify()
             self.win.lift()
@@ -257,7 +460,7 @@ class MeetingManager:
         if self.busy or self.probe or self._closing.is_set():
             return
         from wisper.meeting_import import FILE_TYPES, import_meeting
-        path = filedialog.askopenfilename(parent=self.win, title="Importer une transcription ou un enregistrement de réunion",
+        path = filedialog.askopenfilename(parent=self._parent(), title="Importer une transcription ou un enregistrement de réunion",
                                           filetypes=FILE_TYPES)
         if not path or self.busy or self.probe or self._closing.is_set():
             return
@@ -306,8 +509,7 @@ class MeetingManager:
             return
         cfg = self.get_config()
         win = self.preflight = window("Enregistrer une réunion", "760x600")
-        if self.win and self.win.winfo_exists():
-            win.transient(self.win)
+        self._attach(win)
         win.grab_set()
         form = ttk.Frame(win, padding=20)
         form.pack(fill="both", expand=True)
@@ -545,6 +747,7 @@ class MeetingManager:
                 self._refresh_selected()
             except (OSError, ValueError) as exc:
                 self.status.set(str(exc))
+            self._publish()
         self.tk_root.after(500, self._tick)
 
     def _selected_segment(self):
@@ -556,7 +759,7 @@ class MeetingManager:
 
     def _editable(self):
         if self.busy and self.selected == self.active_folder:
-            messagebox.showinfo("Traitement en cours", "Attendre la fin ou annuler le traitement avant de corriger.", parent=self.win)
+            messagebox.showinfo("Traitement en cours", "Attendre la fin ou annuler le traitement avant de corriger.", parent=self._parent())
             return False
         return self.selected is not None
 
@@ -586,7 +789,7 @@ class MeetingManager:
             return
         folder = self.selected
         win = window("Corriger le passage", "740x500")
-        win.transient(self.win)
+        self._attach(win)
         win.grab_set()
         win.protocol("WM_DELETE_WINDOW", win.destroy)
         form = ttk.Frame(win, padding=16)
@@ -639,12 +842,12 @@ class MeetingManager:
         try:
             data, segment = self._selected_segment()
             speaker = data["speakers"][segment["speaker"]]
-            name = simpledialog.askstring("Nommer l’intervenant", "Nom pour tous ses passages dans cette réunion", initialvalue=speaker["name"], parent=self.win)
+            name = simpledialog.askstring("Nommer l’intervenant", "Nom pour tous ses passages dans cette réunion", initialvalue=speaker["name"], parent=self._parent())
             if not name or not name.strip():
                 return
             speaker["name"] = name.strip()
             vectors = enrollment_vectors(data, segment["speaker"])
-            if vectors and messagebox.askyesno("Mémoriser la voix", "Reconnaître cette voix lors des prochaines réunions sur ce PC ?", parent=self.win):
+            if vectors and messagebox.askyesno("Mémoriser la voix", "Reconnaître cette voix lors des prochaines réunions sur ce PC ?", parent=self._parent()):
                 # A corrected identification must never poison the previously matched profile.
                 previous = VoiceProfiles().load().get(speaker.get("profile_id"), {})
                 key = speaker.get("profile_id") if previous.get("name") == name.strip() else None
@@ -675,7 +878,7 @@ class MeetingManager:
             self._error(exc)
             return
         folder = self.selected
-        if data.get("summary_text") and not messagebox.askyesno("Régénérer", "Remplacer le compte rendu et ses corrections par une nouvelle synthèse ?", parent=self.win):
+        if data.get("summary_text") and not messagebox.askyesno("Régénérer", "Remplacer le compte rendu et ses corrections par une nouvelle synthèse ?", parent=self._parent()):
             return
         self.busy, self.active_folder = True, folder
         self.summary_folder = folder
@@ -722,7 +925,7 @@ class MeetingManager:
                 completed.set()
                 return
             dialog = window("Confirmer la traduction" if translation else "Confirmer la requête de compte rendu", "850x600")
-            dialog.transient(self.win)
+            self._attach(dialog)
             # Keep Stop recording accessible while an API request awaits review.
             purpose = ("La traduction demandée sera sauvegardée séparément du CR original.\n" if translation else
                        "Le CR sera rédigé dans la langue dominante de la transcription.\n")
@@ -767,7 +970,7 @@ class MeetingManager:
             return
         folder = self.selected
         win = window("Traduire le compte rendu", "720x480")
-        win.transient(self.win)
+        self._attach(win)
         win.grab_set()
         win.protocol("WM_DELETE_WINDOW", win.destroy)
         form = ttk.Frame(win, padding=20)
@@ -844,7 +1047,7 @@ class MeetingManager:
 
     def _show_translation(self, result, stale=False):
         win = window("Traduction — " + result["target"], "900x650")
-        win.transient(self.win)
+        self._attach(win)
         win.protocol("WM_DELETE_WINDOW", win.destroy)
         ttk.Label(win, text="Traduction d’une version antérieure du CR." if stale else "Traduction séparée du CR original.",
                   wraplength=820).pack(anchor="w", padx=16, pady=12)
@@ -900,7 +1103,7 @@ class MeetingManager:
     def _export(self):
         text = self.summary.get("1.0", "end-1c").strip()
         if text:
-            path = filedialog.asksaveasfilename(parent=self.win, defaultextension=".html", filetypes=[("Mail HTML", "*.html")])
+            path = filedialog.asksaveasfilename(parent=self._parent(), defaultextension=".html", filetypes=[("Mail HTML", "*.html")])
             if path:
                 try:
                     self._save_summary()
@@ -912,7 +1115,7 @@ class MeetingManager:
     def _delete(self):
         if not self._editable():
             return
-        if messagebox.askyesno("Supprimer la réunion", "Supprimer cette réunion, ses pistes audio et son compte rendu ?", parent=self.win):
+        if messagebox.askyesno("Supprimer la réunion", "Supprimer cette réunion, ses pistes audio et son compte rendu ?", parent=self._parent()):
             try:
                 delete_meeting(self.selected)
             except OSError as exc:

@@ -1,5 +1,8 @@
 from dataclasses import replace
 
+import pytest
+
+pytest.importorskip("winreg")  # saving checks the hotkey with keyboard and the key with DPAPI
 import wisper.settings as settings_module
 from wisper.config import Config, load_config
 from wisper.settings import SettingsWindow

@@ -14,6 +14,8 @@ pub struct Meetings {
     pub summary: TextEdit,
     /// The summary as Python last knew it; a difference after a turn is the user's typing.
     sent: String,
+    /// The meeting whose text is in the editor: a click selects another before Python swaps the text.
+    summary_for: Option<String>,
 }
 
 impl Meetings {
@@ -22,6 +24,7 @@ impl Meetings {
             self.segments = segments;
         }
         if let Some(summary) = state.summary.take() {
+            self.summary_for = state.selected.clone();
             self.sent = summary.clone();
             self.summary = TextEdit::new(summary);
         }
@@ -30,7 +33,7 @@ impl Meetings {
 
     /// After each turn: the typed summary goes to Python, tagged with its meeting.
     pub fn typed(&mut self) -> Option<Out> {
-        let id = self.state.selected.clone()?;
+        let id = self.summary_for.clone()?;
         if self.state.readonly || self.summary.text == self.sent {
             return None;
         }
@@ -229,6 +232,10 @@ mod tests {
         s.summary = TextEdit::new("CR corrigé");
         assert_eq!(s.typed(), Some(Out::MeetingSummary { id: "a".into(), text: "CR corrigé".into() }));
         assert_eq!(s.typed(), None);
+        // Meeting b clicked, its text not arrived yet: what is typed still belongs to a.
+        s.state.selected = Some("b".into());
+        s.summary = TextEdit::new("CR corrigé encore");
+        assert_eq!(s.typed(), Some(Out::MeetingSummary { id: "a".into(), text: "CR corrigé encore".into() }));
         s.state.readonly = true;
         s.summary = TextEdit::new("pendant le traitement");
         assert_eq!(s.typed(), None);

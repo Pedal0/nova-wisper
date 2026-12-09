@@ -40,7 +40,9 @@ struct Dispatcher {
 impl Dispatcher {
     fn handle(&mut self, msg: In) {
         match msg {
-            In::PillShow | In::PillHide | In::PillText { .. } | In::PillFlash { .. } => pill::send(&self.pill, msg),
+            In::PillShow | In::PillHide | In::PillText { .. } | In::PillFlash { .. } | In::PillConfig { .. } => {
+                pill::send(&self.pill, msg)
+            }
             In::Tray(state) => {
                 if let Some(tray) = &self.tray {
                     if state.recording != self.recording {
@@ -82,7 +84,8 @@ impl Dispatcher {
                     self.meetings.focus();
                 }
             }
-            _ => {}
+            // The stdin loop stops on Quit before it gets here; no wildcard, so a new message must be routed.
+            In::Quit => {}
         }
     }
 }

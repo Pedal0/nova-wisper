@@ -668,7 +668,7 @@ class MeetingManager:
         if not config.summary_base_url or not config.summary_model:
             self._error("Renseigner URL et modèle dans Paramètres > Compte rendu.")
             return
-        from wisper.secrets import load_api_key
+        from wisper.api_key import load_api_key
         try:
             key = load_api_key(config.summary_base_url)
         except (OSError, ValueError) as exc:
@@ -803,7 +803,7 @@ class MeetingManager:
         if not config.summary_base_url or not config.summary_model:
             self._error("Renseigner URL et modèle dans Paramètres > Compte rendu.")
             return
-        from wisper.secrets import load_api_key
+        from wisper.api_key import load_api_key
         try:
             data = read_meeting(folder / "meeting.json")
             if data["state"] != "ready" or not data.get("summary_text", "").strip():

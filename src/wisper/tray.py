@@ -79,13 +79,13 @@ class TrayApp:
 
         menu_items: list[pystray.MenuItem] = [
             pystray.MenuItem(
-                lambda item: "Dictée suspendue · réunion" if is_meeting_busy() else "Listening: ON" if self._listening else "Listening: OFF",
+                lambda item: "Dictée suspendue · réunion" if is_meeting_busy() else "Écoute : activée" if self._listening else "Écoute : désactivée",
                 self._toggle,
             ),
         ]
         if on_model is not None and models and current_model and model_available:
             menu_items.append(pystray.MenuItem(
-                lambda item: "Model (loading...)" if self._model_busy else "Model",
+                lambda item: "Modèle (chargement…)" if self._model_busy else "Modèle",
                 pystray.Menu(*(self._model_item(key, label, current_model, model_available) for key, label in models)),
             ))
         if on_settings:
@@ -99,15 +99,15 @@ class TrayApp:
         if on_notes is not None:
             menu_items.append(pystray.MenuItem("Notes", on_notes))
         if on_launcher is not None:
-            menu_items.append(pystray.MenuItem("App Launcher", on_launcher))
+            menu_items.append(pystray.MenuItem("Applications", on_launcher))
         if on_pause_toggle is not None:
             menu_items.append(
                 pystray.MenuItem(
                     lambda item: (
-                        "Resuming..." if self._pause_busy and self._paused
-                        else "Pausing..." if self._pause_busy
-                        else "Resume" if self._paused
-                        else "Pause (unload model)"
+                        "Reprise…" if self._pause_busy and self._paused
+                        else "Mise en pause…" if self._pause_busy
+                        else "Reprendre" if self._paused
+                        else "Mettre en pause (libère la mémoire)"
                     ),
                     self._toggle_pause,
                 )
@@ -115,12 +115,12 @@ class TrayApp:
         if startup_cmd is not None:
             menu_items.append(
                 pystray.MenuItem(
-                    "Start with Windows",
+                    "Démarrer avec Windows",
                     self._toggle_startup,
                     checked=lambda item: startup_enabled(),
                 )
             )
-        menu_items.append(pystray.MenuItem("Quit", self._quit))
+        menu_items.append(pystray.MenuItem("Quitter", self._quit))
 
         self._icon = pystray.Icon(
             "nova",
@@ -155,7 +155,7 @@ class TrayApp:
 
     def _model_item(self, key, label, current_model, model_available) -> pystray.MenuItem:
         return pystray.MenuItem(
-            lambda item: label if model_available(key) else f"{label} (not installed)",
+            lambda item: label if model_available(key) else f"{label} (non installé)",
             lambda: self._choose_model(key),
             checked=lambda item: current_model() == key,
             enabled=lambda item: not self._model_busy and model_available(key),

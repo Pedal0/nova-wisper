@@ -120,7 +120,7 @@ def test_minutes_can_start_during_recording_and_failure_keeps_capture_active(roo
     manager.busy = manager.transcribing = True
     manager.recorder = SimpleNamespace(active=True, stop=lambda: None)
     jobs = []
-    monkeypatch.setattr("wisper.secrets.load_api_key", lambda url: "")
+    monkeypatch.setattr("wisper.api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done, failed)))
     manager._generate()
     assert len(jobs) == 1 and manager.summary_folder == manager.active_folder
@@ -189,7 +189,7 @@ def test_translation_saves_separately_and_failure_keeps_previous_version(root, t
     data.update(state="ready", summary_text="Original corrigé par le user")
     write_json(folder / "meeting.json", data)
     jobs, shown = [], []
-    monkeypatch.setattr("wisper.secrets.load_api_key", lambda url: "")
+    monkeypatch.setattr("wisper.api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done, failed)))
     monkeypatch.setattr(manager, "_show_translation", lambda result, **kwargs: shown.append(result))
     manager._start_translation(folder, "English")
@@ -233,7 +233,7 @@ def test_translation_uses_edits_reopens_and_exports_localized_html(root, tmp_pat
     manager._summary_modified()
     jobs, approvals, copied = [], [], []
     labels = {**FRENCH_LABELS, "context": "Context", "actions": "Action items"}
-    monkeypatch.setattr("wisper.secrets.load_api_key", lambda url: "")
+    monkeypatch.setattr("wisper.api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done)))
     monkeypatch.setattr(manager, "_approve_minutes", lambda config, payload, **kwargs: approvals.append((payload, kwargs)) or True)
     monkeypatch.setattr("wisper.meeting_summary._request_json", lambda *args: {

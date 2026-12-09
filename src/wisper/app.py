@@ -27,7 +27,7 @@ from wisper.overlay import OverlayHUD
 logger = logging.getLogger(__name__)
 
 # Tray "Model" entries: key -> label. Keys are "parakeet" or a Cohere variant.
-MODELS = [("parakeet", "Parakeet (fast, light)")] + [(v, f"Cohere Transcribe {v}") for v in COHERE_MODELS]
+MODELS = [("parakeet", "Parakeet (rapide, léger)")] + [(v, f"Cohere Transcribe {v}") for v in COHERE_MODELS]
 
 
 def _model_config(cfg: Config, key: str) -> Config:
@@ -178,9 +178,9 @@ def main() -> int:
 
     def announce_ready() -> None:
         if transcriber.backend != transcriber.config.backend:
-            overlay.flash("Parakeet fallback active", duration_ms=4000)
+            overlay.flash("Repli Parakeet actif", duration_ms=4000)
         else:
-            overlay.flash("Nova ready", duration_ms=1200)
+            overlay.flash("Nova prête", duration_ms=1200)
 
     def on_pause_toggle(want_paused: bool) -> None:
         nonlocal paused
@@ -234,13 +234,13 @@ def main() -> int:
             orch.cancel()
             logger.info("Model switched to %s (saved).", key)
             if paused or not listening or meeting_active:
-                overlay.flash("Model saved — preloads when dictation resumes", duration_ms=2000)
+                overlay.flash("Modèle enregistré : chargé à la reprise", duration_ms=2000)
                 return
-            overlay.flash("Loading model...", duration_ms=60000)
+            overlay.flash("Chargement du modèle…", duration_ms=60000)
             try:
                 transcriber.load()
             except Exception:
-                overlay.flash("Model failed to load — see nova.log", duration_ms=4000)
+                overlay.flash("Échec du chargement du modèle (voir nova.log)", duration_ms=4000)
                 raise
             announce_ready()
 
@@ -307,7 +307,7 @@ def main() -> int:
         transcriber.preload()
         logger.info("Nova ready (%s). Hold '%s' to dictate.", transcriber.backend, cfg.hotkey)
         if transcriber.backend != cfg.backend:
-            overlay.flash("Parakeet fallback active", duration_ms=4000)
+            overlay.flash("Repli Parakeet actif", duration_ms=4000)
 
     threading.Thread(target=_start_background, daemon=True).start()
     overlay.start()

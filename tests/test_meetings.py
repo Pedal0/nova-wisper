@@ -303,7 +303,7 @@ def test_missing_deadline_renders_as_unspecified():
 
 
 def test_summary_credentials_rollback_and_endpoint_binding(tmp_path, monkeypatch):
-    from wisper import secrets
+    from wisper import api_key as secrets
     from dataclasses import replace
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(secrets, "_crypt", lambda data, decrypt: data)
@@ -474,7 +474,7 @@ def test_http_minutes_and_errors_without_forwarding_redirects(monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DPAPI")
 def test_dpapi_key_roundtrip(tmp_path, monkeypatch):
-    from wisper.secrets import load_api_key, save_api_key
+    from wisper.api_key import load_api_key, save_api_key
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path))
     save_api_key("test-é-secret")
     assert b"test" not in (tmp_path / "summary-key.dpapi").read_bytes()

@@ -192,6 +192,25 @@ def flag_echoes(folder, data, tracks, changed):
                 break
 
 
+def meeting_variant(root: Path, wanted: str) -> tuple[str, str | None]:
+    """The Transcribe variant to load and a warning when the wanted one is missing but another is installed."""
+    from wisper.model_assets import COHERE_MODELS, cohere_dir, validate_model
+
+    def installed(variant):
+        try:
+            validate_model(root / cohere_dir(variant), "cohere", variant)
+            return True
+        except FileNotFoundError:
+            return False
+
+    if installed(wanted):
+        return wanted, None
+    other = next((v for v in COHERE_MODELS if v != wanted and installed(v)), None)
+    if other is None:
+        return wanted, None  # the load error then names the missing download
+    return other, f"Transcribe {wanted} non installé : Transcribe {other} utilisé."
+
+
 def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) -> None:
     # A crash must not load an unfinished meeting into the command/injection router.
     data = read_meeting(folder / "meeting.json")
@@ -227,7 +246,11 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
             profiles = {}
             data["warnings"].append("Profils vocaux illisibles ; identification limitée à cette réunion.")
         from wisper.transcriber import create_transcriber
-        cfg = replace(config, backend="cohere", cohere_model=config.meeting_model, cohere_model_dir="",
+        variant, warning = meeting_variant(root, config.meeting_model)
+        if warning and warning not in data["warnings"]:
+            data["warnings"].append(warning)
+        config = replace(config, meeting_model=variant)
+        cfg = replace(config, backend="cohere", cohere_model=variant, cohere_model_dir="",
                       language=config.meeting_language, transcript_mode="verbatim", fallback_to_parakeet=False)
         save()
         if live and not cancel.is_set():

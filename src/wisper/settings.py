@@ -4,7 +4,7 @@ from dataclasses import replace
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from wisper.secrets import load_api_key, save_summary_settings
+from wisper.api_key import load_api_key, save_summary_settings
 from wisper.windows_ui import scroll_form, window
 
 SECTIONS = {

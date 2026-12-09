@@ -28,6 +28,20 @@ def config():
     return Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
 
 
+@pytest.mark.parametrize("url, thinking_off", [("http://localhost:11434/v1", True), ("http://127.0.0.1:1234/v1", True),
+                                               ("https://api.openai.com/v1", False)])
+def test_local_servers_are_asked_not_to_think(monkeypatch, url, thinking_off):
+    bodies = []
+    def open_request(request, **kwargs):
+        bodies.append(json.loads(request.data))
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps(response("fr"))}}]}).encode())
+    monkeypatch.setattr("urllib.request.build_opener", lambda *args: SimpleNamespace(open=open_request))
+    _request(Config(summary_base_url=url, summary_model="qwen3.5:4b"), "", '{"transcript":"bonjour"}')
+    # qwen3.5 on Ollama thinks by default: 48.6 s and 8295 tokens instead of 6.8 s on a 4-minute meeting.
+    assert (bodies[0].get("reasoning_effort") == "none") is thinking_off
+    assert thinking_off or "reasoning_effort" not in bodies[0]  # OpenAI's non-reasoning models reject it
+
+
 @pytest.mark.parametrize("language", ["fr", "en"])
 def test_request_uses_spoken_language_and_localized_document_including_html(monkeypatch, language):
     messages = []

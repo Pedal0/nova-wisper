@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -111,8 +112,12 @@ def _request(config, key: str, payload: str) -> dict:
 def _request_json(config, key, instructions, payload):
     base = config.summary_base_url.rstrip("/")
     endpoint = base if base.endswith("/chat/completions") else base + "/chat/completions"
-    body = json.dumps({"model": config.summary_model, "temperature": 0,
-                       "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": payload}]}).encode("utf-8")
+    request_body = {"model": config.summary_model, "temperature": 0,
+                    "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": payload}]}
+    if urllib.parse.urlsplit(base).hostname in ("localhost", "127.0.0.1", "::1"):
+        # Local models (Ollama's qwen3.5) think by default: about 7x slower for minutes that need no reasoning.
+        request_body["reasoning_effort"] = "none"
+    body = json.dumps(request_body).encode("utf-8")
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key

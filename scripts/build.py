@@ -64,6 +64,19 @@ def _compile(debug: bool) -> bool:
     return True
 
 
+def _build_ui(debug: bool) -> bool:
+    """nova-ui.exe (pill, tray, windows, in Rune) goes beside Nova.exe; ui/rust-toolchain.toml picks the compiler."""
+    if shutil.which("cargo") is None:
+        print("ERROR: cargo not found. Install Rust (https://rustup.rs) to build the Rune UI.")
+        return False
+    print("Compiling the Rune UI (cargo build --release)...")
+    if subprocess.run(["cargo", "build", "--release", "--locked"], cwd=ROOT / "ui").returncode != 0:
+        print("ERROR: cargo build failed.")
+        return False
+    shutil.copy2(ROOT / "ui" / "target" / "release" / "nova-ui.exe", DIST / ("NovaDebug" if debug else "Nova") / "nova-ui.exe")
+    return True
+
+
 def _copy_models(debug: bool) -> None:
     cfg = load_config(CONFIG)
     dest = DIST / ("NovaDebug" if debug else "Nova") / "models"
@@ -111,7 +124,7 @@ def main() -> int:
     if not _check_models():
         return 1
 
-    if not _compile(debug):
+    if not _compile(debug) or not _build_ui(debug):
         return 1
 
     _copy_models(debug)
@@ -122,6 +135,7 @@ def main() -> int:
     print(f"\nBuild complete!")
     folder = DIST / ("NovaDebug" if debug else "Nova")
     print(f"  Executable : {folder / exe_name}")
+    print(f"  UI         : {folder / 'nova-ui.exe'}")
     print(f"  Models     : {folder / 'models'}")
     print(f"  Config     : {folder / 'config.yaml'}")
     if debug:

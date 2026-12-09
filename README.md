@@ -122,7 +122,7 @@ uv run --extra cohere --extra meetings python src/wisper/app.py
 
 ## Build
 
-The build script checks for the model, compiles the executable with PyInstaller, and assembles the final `dist/` folder.
+The build script checks for the model, compiles the executable with PyInstaller, builds the Rune UI (`nova-ui.exe`: pill, tray and windows) with Cargo, and assembles the final `dist/` folder. The UI needs Rust from [rustup](https://rustup.rs); `ui/rust-toolchain.toml` selects the compiler. Without `nova-ui.exe`, or with `NOVA_UI=tk`, Nova falls back to its tkinter interface.
 
 ```bash
 uv run --extra cohere --extra meetings --extra dev python scripts/build.py
@@ -134,6 +134,7 @@ uv run --extra cohere --extra meetings --extra dev python scripts/build.py
 dist/
 └── Nova/
     ├── Nova.exe       ← standalone Windows application
+    ├── nova-ui.exe    ← the Rune interface, started by Nova.exe
     ├── _internal/    ← packaged Python, PyTorch and runtime libraries
     ├── config.yaml   ← user-editable settings
     └── models/       ← installed local checkpoints

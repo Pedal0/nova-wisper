@@ -14,6 +14,24 @@ def build_module():
     return module
 
 
+def test_build_puts_the_rune_ui_next_to_nova(tmp_path, monkeypatch):
+    build = build_module()
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "DIST", tmp_path / "dist")
+    exe = tmp_path / "ui/target/release/nova-ui.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"ui")
+    (tmp_path / "dist/Nova").mkdir(parents=True)
+    calls = []
+    monkeypatch.setattr(build.shutil, "which", lambda name: "cargo")
+    monkeypatch.setattr(build.subprocess, "run", lambda args, cwd: calls.append((args, cwd)) or SimpleNamespace(returncode=0))
+    assert build._build_ui(False) is True
+    assert calls == [(["cargo", "build", "--release", "--locked"], tmp_path / "ui")]
+    assert (tmp_path / "dist/Nova/nova-ui.exe").read_bytes() == b"ui"
+    monkeypatch.setattr(build.shutil, "which", lambda name: None)
+    assert build._build_ui(False) is False  # no Rust toolchain: the build stops instead of shipping without its UI
+
+
 def test_build_copies_models_without_hf_cache_and_backs_up_config(tmp_path, monkeypatch):
     build = build_module()
     for name, value in {"ROOT": tmp_path, "MODELS": tmp_path / "models",

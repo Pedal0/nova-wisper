@@ -136,6 +136,13 @@ local WAV replays, without microphone capture or Windows text injection, not a
 guarantee of instantaneous transcription. Raw results and the local fixture replay
 are under `build/dictation-latency-*.json` and `build/check_dictation_latency.py`.
 
+The rebuilt Windows executable passed the same local Nano decoding path, eager
+background loading, exact-preview reuse (one decode for preview plus release),
+Settings/Meetings window opening, pause/resume and normal tray shutdown. Settings
+has five tabs; the removed voice setup/filter modules are absent from the package.
+Installed configuration values and personal-file hashes matched their pre-build
+snapshots. These package checks opened no microphone.
+
 ### Automatic language
 
 Automatic-language smoke check (2026-12-09): **Nano / clean** and **Transcribe 2.0 /

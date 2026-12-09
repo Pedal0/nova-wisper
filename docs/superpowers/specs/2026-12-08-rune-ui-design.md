@@ -160,6 +160,27 @@ The API key never travels to the UI; it gets `has_key` only.
 Pill blur (C/D, possible later with Rune's experimental `windows-system-material`), a settings window,
 removing the tkinter fallback, macOS and Linux, Rust in CI.
 
+## Amendment, 2026-12-09: PR #8 and the original look
+
+The user asked to integrate PR #8 (meetings, imports, a five-tab Settings window, faster dictation) and to
+recreate in Rune the original look rather than look B:
+
+- **Pill:** the original tkinter pill. Navy vertical gradient `#252538` → `#171728`, 1 px white rim at
+  alpha 36/255, a top highlight line at alpha 56/255, radius 29, height 58, width from `overlay_width`
+  (default 220); five 3 px bars in a blue gradient `#4A6EF5` → `#90B8FF`; text `#d0e4ff`; on show a drop
+  widens into the pill in about 336 ms (smoothstep); long text keeps its last words with a leading "…".
+  Look B stays in git history (commit `afc81cf`).
+- **Windows:** PR #8's palette: ground `#1e1e2e`, panel `#313244`, text `#cdd6f4`, muted `#a6adc8`,
+  selection `#365477`, primary action `#4A6EF5` (the pill's blue). Reddit Sans stays. One button style,
+  one card style, as before.
+- **Scope:** Notes, Applications, Paramètres (five tabs), Réunions (main window). Réunions' dialogs (record
+  preflight with the consent box, segment edit, speaker naming, send confirmation, translation) may stay
+  in tkinter; their gates are kept unchanged wherever they move: consent before recording, the exact text
+  and destination shown before any API send, the API key never sent to the UI.
+- **Mixing is allowed** while windows move over: in Rune mode the unported tkinter windows run on a
+  withdrawn Tk root in its own thread. Each ported window leaves tkinter; every commit leaves every
+  feature reachable.
+
 ## Left to the builder
 
 Exact motion curves, the bar animation shape, icon extraction details (Win32 `SHGetFileInfoW` or

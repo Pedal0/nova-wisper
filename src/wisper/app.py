@@ -107,8 +107,13 @@ def main() -> int:
     tray = None  # set below; the UI sends tray clicks only after it has a menu
 
     def on_ui_event(event: dict) -> None:
-        if event.get("e") == "tray" and tray is not None:
+        kind = event.get("e")
+        if kind == "tray" and tray is not None:
             tray.handle(event.get("id", ""))
+        elif kind == "note.edit":
+            notes.edit(event.get("id", ""), event.get("text", ""))
+        elif kind == "note.delete":
+            notes.delete(event.get("id", ""))
 
     # The Rune process draws the pill and tray when it starts; otherwise everything is tkinter.
     ui = tk_host = None
@@ -131,6 +136,7 @@ def main() -> int:
     notes = NoteManager(
         schedule_ui=schedule_tk,
         data_path=_root() / "notes.json",
+        publish=(lambda items, open_: ui.send("notes", items=items, open=open_)) if ui else None,
     )
     launcher = AppLauncher(
         schedule_ui=schedule_tk,

@@ -47,6 +47,25 @@ def _action_label(
     return lbl
 
 
+_MONTHS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
+
+
+def stamp(created_at: str, now: datetime) -> str:
+    """The note's date as the Rune Notes window shows it; empty for a legacy note without one."""
+    try:
+        when = datetime.fromisoformat(created_at)
+    except (TypeError, ValueError):
+        return ""
+    clock = when.strftime("%H:%M")
+    days = (now.date() - when.date()).days
+    if days == 0:
+        return f"Aujourd’hui, {clock}"
+    if days == 1:
+        return f"Hier, {clock}"
+    year = "" if when.year == now.year else f" {when.year}"
+    return f"{when.day} {_MONTHS[when.month - 1]}{year}, {clock}"
+
+
 class NoteManager:
     """
     Voice-captured note storage (JSON) with a Toplevel notepad UI.
@@ -62,8 +81,10 @@ class NoteManager:
         self,
         schedule_ui: Callable[[Callable[[], None]], None],
         data_path: Path,
+        publish: Callable[[list[dict], bool], None] | None = None,
     ) -> None:
         self._schedule = schedule_ui
+        self._publish = publish  # the Rune UI draws the window: send it the list instead of building tk
         self._path = data_path
         self._notes: list[dict] = self._load()
         self._win: tk.Toplevel | None = None
@@ -114,9 +135,26 @@ class NoteManager:
         """Thread-safe: open or bring the notepad to the front."""
         self._schedule(self._open_or_refresh)
 
+    def edit(self, note_id: str, text: str) -> None:
+        """Thread-safe: an edit from the Rune Notes window."""
+        self._schedule(lambda: self._save_edit(note_id, text.strip()))
+
+    def delete(self, note_id: str) -> None:
+        """Thread-safe: a deletion from the Rune Notes window."""
+        self._schedule(lambda: self._delete(note_id))
+
+    def public_items(self) -> list[dict]:
+        """Newest first, with display dates; what the Rune UI receives."""
+        now = datetime.now()
+        return [{"id": n.get("id", ""), "text": n.get("text", ""), "stamp": stamp(n.get("created_at", ""), now)}
+                for n in reversed(self._notes)]
+
     # ── UI (all methods below MUST run on the tk main thread) ─────────────────
 
     def _open_or_refresh(self) -> None:
+        if self._publish:
+            self._publish(self.public_items(), True)
+            return
         if self._win is None or not self._win.winfo_exists():
             self._build_window()
         else:
@@ -185,6 +223,9 @@ class NoteManager:
         self._refresh_list()
 
     def _refresh_list(self) -> None:
+        if self._publish:
+            self._publish(self.public_items(), False)
+            return
         sf = self._scroll_frame
         if sf is None:
             return

@@ -53,10 +53,9 @@ pub struct ModelEntry {
 pub struct Note {
     pub id: String,
     pub text: String,
+    /// The date label Python formats ("Aujourd’hui, 17:05"); empty for legacy notes.
     #[serde(default)]
-    pub created_at: String,
-    #[serde(default)]
-    pub edited_at: Option<String>,
+    pub stamp: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -166,7 +165,7 @@ mod tests {
             panic!("not a notes message")
         };
         assert!(!open);
-        assert_eq!((items[0].created_at.as_str(), items[0].edited_at.clone()), ("", None));
+        assert_eq!(items[0].stamp, "");
     }
 
     #[test]

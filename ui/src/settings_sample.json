@@ -1,0 +1,240 @@
+{
+ "sections": [
+  {
+   "title": "Général",
+   "fields": [
+    {
+     "key": "hotkey",
+     "label": "Raccourci de dictée",
+     "kind": "text",
+     "value": "right ctrl",
+     "choices": []
+    },
+    {
+     "key": "microphone_device",
+     "label": "Micro de dictée (nom sounddevice, vide = défaut)",
+     "kind": "text",
+     "value": "",
+     "choices": []
+    },
+    {
+     "key": "log_level",
+     "label": "Niveau des journaux",
+     "kind": "choice",
+     "value": "INFO",
+     "choices": [
+      "DEBUG",
+      "INFO",
+      "WARNING",
+      "ERROR"
+     ]
+    }
+   ],
+   "note": ""
+  },
+  {
+   "title": "Dictée",
+   "fields": [
+    {
+     "key": "backend",
+     "label": "Moteur",
+     "kind": "choice",
+     "value": "parakeet",
+     "choices": [
+      "cohere",
+      "parakeet"
+     ]
+    },
+    {
+     "key": "cohere_model",
+     "label": "Modèle Cohere",
+     "kind": "choice",
+     "value": "nano",
+     "choices": [
+      "nano",
+      "2.0"
+     ]
+    },
+    {
+     "key": "transcript_mode",
+     "label": "Mode du texte",
+     "kind": "choice",
+     "value": "clean",
+     "choices": [
+      "clean",
+      "verbatim"
+     ]
+    },
+    {
+     "key": "live_preview",
+     "label": "Afficher l’aperçu",
+     "kind": "bool",
+     "value": true,
+     "choices": []
+    },
+    {
+     "key": "partial_interval_sec",
+     "label": "Intervalle de l’aperçu (s)",
+     "kind": "text",
+     "value": "0.7",
+     "choices": []
+    },
+    {
+     "key": "realtime_typing",
+     "label": "Découper aux pauses",
+     "kind": "bool",
+     "value": true,
+     "choices": []
+    },
+    {
+     "key": "silence_sec",
+     "label": "Durée du silence (s)",
+     "kind": "text",
+     "value": "0.6",
+     "choices": []
+    },
+    {
+     "key": "silence_threshold",
+     "label": "Seuil du silence",
+     "kind": "text",
+     "value": "0.01",
+     "choices": []
+    },
+    {
+     "key": "max_chunk_sec",
+     "label": "Durée maximale d’une phrase (s)",
+     "kind": "text",
+     "value": "12.0",
+     "choices": []
+    },
+    {
+     "key": "inject_min_chars",
+     "label": "Minimum de caractères",
+     "kind": "text",
+     "value": "1",
+     "choices": []
+    },
+    {
+     "key": "overlay_width",
+     "label": "Largeur de l’overlay (px)",
+     "kind": "text",
+     "value": "220",
+     "choices": []
+    },
+    {
+     "key": "fallback_to_parakeet",
+     "label": "Repli local Parakeet",
+     "kind": "bool",
+     "value": true,
+     "choices": []
+    }
+   ],
+   "note": "La langue est détectée automatiquement. Le texte reste dans la langue parlée, sans traduction."
+  },
+  {
+   "title": "Réunions",
+   "fields": [
+    {
+     "key": "meeting_microphone",
+     "label": "Microphone (vide = défaut Windows)",
+     "kind": "text",
+     "value": "",
+     "choices": []
+    },
+    {
+     "key": "meeting_output",
+     "label": "Son PC : sortie à enregistrer",
+     "kind": "text",
+     "value": "",
+     "choices": []
+    },
+    {
+     "key": "meeting_directory",
+     "label": "Dossier des réunions (vide = profil utilisateur)",
+     "kind": "text",
+     "value": "",
+     "choices": []
+    },
+    {
+     "key": "meeting_model",
+     "label": "Modèle de transcription",
+     "kind": "choice",
+     "value": "2.0",
+     "choices": [
+      "2.0",
+      "nano"
+     ]
+    }
+   ],
+   "note": "Les périphériques se choisissent aussi dans Enregistrer une réunion.\nTranscription locale pendant la réunion, par lots de 10 secondes. Langue détectée automatiquement, sans traduction. Dictée suspendue pendant la réunion et son traitement."
+  },
+  {
+   "title": "Modèles",
+   "fields": [
+    {
+     "key": "device",
+     "label": "Calcul",
+     "kind": "choice",
+     "value": "cpu",
+     "choices": [
+      "cpu",
+      "cuda"
+     ]
+    },
+    {
+     "key": "num_threads",
+     "label": "Threads CPU",
+     "kind": "text",
+     "value": "4",
+     "choices": []
+    },
+    {
+     "key": "model_dir",
+     "label": "Dossier Parakeet",
+     "kind": "text",
+     "value": "models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+     "choices": []
+    },
+    {
+     "key": "cohere_model_dir",
+     "label": "Dossier Cohere dictée (vide = automatique)",
+     "kind": "text",
+     "value": "",
+     "choices": []
+    }
+   ],
+   "note": "Cohere nano : à installer\nCohere 2.0 : à installer\nVoix : à installer\n\nInstallation explicite depuis le projet :\npython scripts/download_model.py --model 2.0\npython scripts/download_meeting_models.py"
+  },
+  {
+   "title": "Compte rendu",
+   "fields": [
+    {
+     "key": "summary_base_url",
+     "label": "URL API compatible OpenAI (…/v1)",
+     "kind": "text",
+     "value": "",
+     "choices": []
+    },
+    {
+     "key": "summary_model",
+     "label": "Identifiant du modèle",
+     "kind": "text",
+     "value": "",
+     "choices": []
+    },
+    {
+     "key": "summary_timeout",
+     "label": "Délai maximal par requête (s)",
+     "kind": "text",
+     "value": "120.0",
+     "choices": []
+    }
+   ],
+   "note": "Le CR est rédigé automatiquement dans la langue dominante de la transcription.\nLe bouton Générer présente le texte et la destination avant envoi. Une API locale peut fonctionner sans clé. Les données vocales restent sur le PC.\nLe réseau utilise les paramètres de proxy Windows / les variables HTTP_PROXY et HTTPS_PROXY."
+  }
+ ],
+ "has_key": false,
+ "startup": true,
+ "open": true,
+ "status": null
+}

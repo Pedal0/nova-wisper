@@ -26,16 +26,109 @@ SECTIONS = {
 }
 CHOICES = {"backend": ("cohere", "parakeet"), "cohere_model": ("nano", "2.0"), "meeting_model": ("2.0", "nano"),
            "device": ("cpu", "cuda"), "transcript_mode": ("clean", "verbatim"), "log_level": ("DEBUG", "INFO", "WARNING", "ERROR")}
+LABELS = {key: label for fields in SECTIONS.values() for key, label in fields}
+NOTES = {
+    "Dictée": "La langue est détectée automatiquement. Le texte reste dans la langue parlée, sans traduction.",
+    "Réunions": "Les périphériques se choisissent aussi dans Enregistrer une réunion.\n"
+                "Transcription locale pendant la réunion, par lots de 10 secondes. "
+                "Langue détectée automatiquement, sans traduction. Dictée suspendue pendant la réunion et son traitement.",
+    "Compte rendu": "Le CR est rédigé automatiquement dans la langue dominante de la transcription.\n"
+                    "Le bouton Générer présente le texte et la destination avant envoi. "
+                    "Une API locale peut fonctionner sans clé. Les données vocales restent sur le PC.\n"
+                    "Le réseau utilise les paramètres de proxy Windows / les variables HTTP_PROXY et HTTPS_PROXY.",
+}
+SAVED = "Enregistré. Réunions/API : prochaine utilisation. Dictée/raccourci : redémarrer Nova."
+
+
+def model_statuses(root) -> str:
+    from wisper.meeting_models import DIRECTORY
+    from wisper.model_assets import cohere_dir, validate_model
+    statuses = []
+    for variant in ("nano", "2.0"):
+        try:
+            validate_model(root / cohere_dir(variant), "cohere", variant)
+            status = "installé"
+        except FileNotFoundError:
+            status = "à installer"
+        statuses.append(f"Cohere {variant} : {status}")
+    statuses.append("Voix : " + ("installées" if (root / DIRECTORY / "embedding.onnx").exists() else "à installer"))
+    return ("\n".join(statuses) + "\n\nInstallation explicite depuis le projet :\n"
+            "python scripts/download_model.py --model 2.0\npython scripts/download_meeting_models.py")
 
 
 class SettingsWindow:
-    def __init__(self, schedule, config_path, get_config, apply_config, root, on_notes, on_launcher, startup_cmd=None):
+    def __init__(self, schedule, config_path, get_config, apply_config, root, on_notes, on_launcher, startup_cmd=None,
+                 publish=None):
         self.schedule, self.path, self.get_config, self.apply_config = schedule, config_path, get_config, apply_config
         self.root, self.on_notes, self.on_launcher, self.startup_cmd = root, on_notes, on_launcher, startup_cmd
+        self.publish = publish  # set when the Rune UI draws the window; the API key never goes there
         self.win = None
 
     def open_window(self):
-        self.schedule(self._open)
+        self.schedule((lambda: self.publish(self.public_state())) if self.publish else self._open)
+
+    def public_state(self) -> dict:
+        cfg = self.get_config()
+        sections = []
+        for title, fields in SECTIONS.items():
+            items = []
+            for key, label in fields:
+                value = getattr(cfg, key)
+                kind = "bool" if isinstance(value, bool) else "choice" if key in CHOICES else "text"
+                items.append({"key": key, "label": label, "kind": kind, "value": value if kind == "bool" else str(value),
+                              "choices": list(CHOICES.get(key, ()))})
+            sections.append({"title": title, "fields": items,
+                             "note": model_statuses(self.root) if title == "Modèles" else NOTES.get(title, "")})
+        state = {"sections": sections, "has_key": False, "startup": None, "open": True, "status": None}
+        try:
+            state["has_key"] = bool(load_api_key(cfg.summary_base_url))
+        except (OSError, ValueError) as exc:
+            state["status"] = {"text": str(exc), "ok": False}
+        if self.startup_cmd:
+            from wisper.tray import startup_enabled
+            state["startup"] = startup_enabled()
+        return state
+
+    def save(self, values: dict, api_key: str | None = None, startup: bool | None = None) -> None:
+        """Rune's Enregistrer: no new key keeps the stored one; an empty string removes it."""
+        try:
+            key = self._apply(values, api_key, startup)
+        except (ValueError, TypeError, OSError, RuntimeError) as exc:
+            self.publish({"status": {"text": str(exc), "ok": False}})
+            return
+        self.publish({"status": {"text": SAVED, "ok": True}, "has_key": bool(key)})
+
+    def _apply(self, values: dict, api_key: str | None, startup: bool | None) -> str:
+        original = self.get_config()
+        converted = {}
+        for key, value in values.items():
+            if key not in LABELS:
+                continue
+            kind = type(getattr(original, key))
+            try:
+                if (kind is bool) != isinstance(value, bool) or (key in CHOICES and value not in CHOICES[key]):
+                    raise ValueError
+                converted[key] = kind(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"{LABELS[key]} : valeur invalide « {value} ».") from None
+        cfg = replace(original, **converted)
+        import keyboard
+        try:
+            keyboard.key_to_scan_codes(cfg.hotkey)
+        except ValueError:
+            raise ValueError(f"{LABELS['hotkey']} : touche inconnue « {cfg.hotkey} ».") from None
+        if api_key is None:
+            try:
+                api_key = load_api_key(original.summary_base_url)
+            except ValueError:
+                api_key = ""  # bound to another URL: dropped, as the tkinter window does
+        key = api_key.strip()
+        save_summary_settings(self.path, cfg, key)
+        self.apply_config(cfg)
+        if self.startup_cmd and startup is not None:
+            from wisper.tray import set_startup
+            set_startup(self.startup_cmd if startup else None)
+        return key
 
     def _open(self):
         if self.win and self.win.winfo_exists():
@@ -66,8 +159,7 @@ class SettingsWindow:
                 widget.grid(row=row, column=1, sticky="ew", pady=9)
             row = len(fields)
             if title == "Dictée":
-                ttk.Label(form, text="La langue est détectée automatiquement. Le texte reste dans la langue parlée, sans traduction.",
-                          wraplength=650).grid(row=row, column=0, columnspan=2, sticky="w", pady=18)
+                ttk.Label(form, text=NOTES[title], wraplength=650).grid(row=row, column=0, columnspan=2, sticky="w", pady=18)
             if title == "Général":
                 from wisper.tray import startup_enabled
                 self.startup = tk.BooleanVar(value=startup_enabled())
@@ -77,25 +169,9 @@ class SettingsWindow:
                 ttk.Button(form, text="Gérer App Launcher", command=self.on_launcher).grid(row=row + 1, column=1, sticky="w")
             if title == "Réunions":
                 ttk.Button(form, text="Choisir le dossier…", command=self._choose_folder).grid(row=row, column=1, sticky="w")
-                ttk.Label(form, text="Les périphériques se choisissent aussi dans Enregistrer une réunion.\n"
-                          "Transcription locale pendant la réunion, par lots de 10 secondes. "
-                          "Langue détectée automatiquement, sans traduction. Dictée suspendue pendant la réunion et son traitement.",
-                          wraplength=650).grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=20)
+                ttk.Label(form, text=NOTES[title], wraplength=650).grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=20)
             if title == "Modèles":
-                from wisper.model_assets import cohere_dir, validate_model
-                from wisper.meeting_models import DIRECTORY
-                statuses = []
-                for variant in ("nano", "2.0"):
-                    try:
-                        validate_model(self.root / cohere_dir(variant), "cohere", variant)
-                        status = "installé"
-                    except FileNotFoundError:
-                        status = "à installer"
-                    statuses.append(f"Cohere {variant} : {status}")
-                statuses.append("Voix : " + ("installées" if (self.root / DIRECTORY / "embedding.onnx").exists() else "à installer"))
-                ttk.Label(form, text="\n".join(statuses) + "\n\nInstallation explicite depuis le projet :\n"
-                          "python scripts/download_model.py --model 2.0\npython scripts/download_meeting_models.py",
-                          wraplength=650).grid(row=row, column=0, columnspan=2, sticky="w", pady=18)
+                ttk.Label(form, text=model_statuses(self.root), wraplength=650).grid(row=row, column=0, columnspan=2, sticky="w", pady=18)
             if title == "Compte rendu":
                 self.api_key = tk.StringVar()
                 try:
@@ -104,11 +180,7 @@ class SettingsWindow:
                     messagebox.showerror("Clé API", str(exc), parent=self.win)
                 ttk.Label(form, text="Clé API (protégée par Windows)").grid(row=row, column=0, sticky="w", pady=12)
                 ttk.Entry(form, textvariable=self.api_key, show="•").grid(row=row, column=1, sticky="ew")
-                ttk.Label(form, text="Le CR est rédigé automatiquement dans la langue dominante de la transcription.\n"
-                          "Le bouton Générer présente le texte et la destination avant envoi. "
-                          "Une API locale peut fonctionner sans clé. Les données vocales restent sur le PC.\n"
-                          "Le réseau utilise les paramètres de proxy Windows / les variables HTTP_PROXY et HTTPS_PROXY.",
-                          wraplength=650).grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=18)
+                ttk.Label(form, text=NOTES[title], wraplength=650).grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=18)
         self.status = tk.StringVar(value="Réunions/API : prochaine utilisation. Dictée/raccourci : redémarrer Nova.")
         footer = ttk.Frame(self.win, padding=12)
         footer.pack(side="bottom", fill="x", before=book)
@@ -126,19 +198,8 @@ class SettingsWindow:
 
     def _save(self):
         try:
-            values = {}
-            for key, variable in self.variables.items():
-                original = getattr(self.original, key)
-                values[key] = type(original)(variable.get())
-            cfg = replace(self.original, **values)
-            import keyboard
-            keyboard.key_to_scan_codes(cfg.hotkey)
-            save_summary_settings(self.path, cfg, self.api_key.get().strip())
-            self.apply_config(cfg)
-            self.original = cfg
-            if self.startup_cmd:
-                from wisper.tray import set_startup
-                set_startup(self.startup_cmd if self.startup.get() else None)
-            self.status.set("Enregistré. Réunions/API : prochaine utilisation. Dictée/raccourci : redémarrer Nova.")
+            self._apply({key: variable.get() for key, variable in self.variables.items()}, self.api_key.get(), self.startup.get())
+            self.original = self.get_config()
+            self.status.set(SAVED)
         except (ValueError, TypeError, OSError, RuntimeError) as exc:
             messagebox.showerror("Paramètres", str(exc), parent=self.win)

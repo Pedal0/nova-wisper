@@ -1,5 +1,6 @@
 //! Messages between Nova (Python) and this UI: UTF-8 JSON, one object per line.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,8 @@ pub enum In {
     Notes { items: Vec<Note>, open: bool },
     #[serde(rename = "apps")]
     Apps(AppsState),
+    #[serde(rename = "settings")]
+    Settings(SettingsState),
     #[serde(rename = "quit")]
     Quit,
 }
@@ -88,6 +91,49 @@ pub struct Status {
     pub ok: bool,
 }
 
+/// The Paramètres window. A message without sections only carries a save's outcome.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct SettingsState {
+    #[serde(default)]
+    pub sections: Vec<Section>,
+    /// Whether an API key is stored; the key itself never comes here.
+    #[serde(default)]
+    pub has_key: Option<bool>,
+    /// `None` when the packaged exe is missing (dev runs): no startup switch then.
+    #[serde(default)]
+    pub startup: Option<bool>,
+    #[serde(default)]
+    pub open: bool,
+    #[serde(default)]
+    pub status: Option<Status>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Section {
+    pub title: String,
+    pub fields: Vec<Field>,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Field {
+    pub key: String,
+    pub label: String,
+    /// `bool`, `choice` or `text`.
+    pub kind: String,
+    pub value: Value,
+    #[serde(default)]
+    pub choices: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Value {
+    Bool(bool),
+    Text(String),
+}
+
 /// UI → Python, tagged by `"e"`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "e")]
@@ -110,6 +156,15 @@ pub enum Out {
         model: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         api_key: Option<String>,
+    },
+    /// Every field as typed; Python converts and validates. `api_key`: absent keeps the stored key, empty removes it.
+    #[serde(rename = "settings.save")]
+    SettingsSave {
+        values: BTreeMap<String, Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        api_key: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        startup: Option<bool>,
     },
 }
 
@@ -172,6 +227,15 @@ mod tests {
     fn skips_garbage() {
         assert_eq!(parse_line("not json"), None);
         assert_eq!(parse_line(r#"{"t":"nope"}"#), None);
+    }
+
+    #[test]
+    fn parses_settings_status_only() {
+        let Some(In::Settings(state)) = parse_line(r#"{"t":"settings","status":{"text":"ok","ok":true},"has_key":true}"#) else {
+            panic!("not a settings message")
+        };
+        assert!(state.sections.is_empty() && !state.open);
+        assert_eq!(state.has_key, Some(true));
     }
 
     #[test]

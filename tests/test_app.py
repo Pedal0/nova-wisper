@@ -106,7 +106,7 @@ def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkey
         return SimpleNamespace(start=lambda: None, stop=lambda: None)
     monkeypatch.setattr(app, "HotkeyListener", make_hotkey)
     monkeypatch.setattr(meetings, "MeetingManager", make_meetings)
-    def make_settings(*args):
+    def make_settings(*args, **kwargs):
         callbacks["apply_config"] = args[3]
         return SimpleNamespace(open_window=lambda: None, close=lambda: None)
     monkeypatch.setattr(settings, "SettingsWindow", make_settings)

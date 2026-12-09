@@ -118,6 +118,11 @@ def main() -> int:
             schedule_tk(lambda: launcher.add_app(event.get("name", ""), event.get("path", ""), event.get("exe")))
         elif kind == "app.remove":
             schedule_tk(lambda: launcher.remove_app(event.get("name", "")))
+        elif kind == "settings.save":
+            def save_settings_now():
+                settings.save(event.get("values", {}), event.get("api_key"), event.get("startup"))
+                tray.refresh()  # the startup switch also lives in the tray menu
+            schedule_tk(save_settings_now)
         elif kind == "llm.save":
             schedule_tk(lambda: launcher.save_llm(event.get("base_url", ""), event.get("model", ""), event.get("api_key")))
 
@@ -321,7 +326,8 @@ def main() -> int:
     meetings_manager = MeetingManager(schedule_tk, tk_root, _root(), lambda: cfg, resources,
                                      on_change=lambda: tray.refresh())
     settings = SettingsWindow(schedule_tk, cfg_path, lambda: cfg, apply_config, _root(),
-                              notes.open_window, launcher.open_window, f'"{exe}"' if exe.exists() else None)
+                              notes.open_window, launcher.open_window, f'"{exe}"' if exe.exists() else None,
+                              publish=(lambda state: ui.send("settings", **state)) if ui else None)
     tray_args = dict(
         on_toggle=on_toggle,
         on_quit=on_quit,

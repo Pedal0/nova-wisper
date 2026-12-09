@@ -123,6 +123,8 @@ def main() -> int:
                 settings.save(event.get("values", {}), event.get("api_key"), event.get("startup"))
                 tray.refresh()  # the startup switch also lives in the tray menu
             schedule_tk(save_settings_now)
+        elif kind and kind.startswith("meeting."):
+            schedule_tk(lambda: meetings_manager.handle(event))
         elif kind == "llm.save":
             schedule_tk(lambda: launcher.save_llm(event.get("base_url", ""), event.get("model", ""), event.get("api_key")))
 
@@ -324,7 +326,8 @@ def main() -> int:
     from wisper.meetings import MeetingManager
     from wisper.settings import SettingsWindow
     meetings_manager = MeetingManager(schedule_tk, tk_root, _root(), lambda: cfg, resources,
-                                     on_change=lambda: tray.refresh())
+                                     on_change=lambda: tray.refresh(),
+                                     publish=(lambda state: ui.send("meetings", **state)) if ui else None)
     settings = SettingsWindow(schedule_tk, cfg_path, lambda: cfg, apply_config, _root(),
                               notes.open_window, launcher.open_window, f'"{exe}"' if exe.exists() else None,
                               publish=(lambda state: ui.send("settings", **state)) if ui else None)

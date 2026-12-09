@@ -1,6 +1,7 @@
 //! nova-ui: Nova's visible UI. Nova (Python) starts it and drives it over stdin/stdout.
 
 mod apps;
+mod meetings;
 mod notes;
 mod pill;
 mod protocol;
@@ -33,6 +34,7 @@ struct Dispatcher {
     notes: AppHandle<notes::Notes>,
     apps: AppHandle<apps::Apps>,
     settings: AppHandle<settings::Settings>,
+    meetings: AppHandle<meetings::Meetings>,
 }
 
 impl Dispatcher {
@@ -72,6 +74,14 @@ impl Dispatcher {
                     self.settings.focus();
                 }
             }
+            In::Meetings(state) => {
+                let open = state.open;
+                self.meetings.update(move |s, _| s.apply(state));
+                if open {
+                    self.meetings.open();
+                    self.meetings.focus();
+                }
+            }
             _ => {}
         }
     }
@@ -88,8 +98,9 @@ fn main() {
             let preview = AppSpec { scenes: pill::PREVIEW_SCENES, ..spec("Nova pill", (420.0, 110.0), pill::preview_init, pill::preview_view) };
             let notes = AppSpec { scenes: notes::PREVIEW_SCENES, ..spec("Notes", (360.0, 480.0), notes::Notes::default, notes::view) };
             let settings = AppSpec { scenes: settings::PREVIEW_SCENES, ..spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view) };
+            let meetings = AppSpec { scenes: meetings::PREVIEW_SCENES, ..spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view) };
             let apps = AppSpec { scenes: apps::PREVIEW_SCENES, ..spec("Applications", (400.0, 560.0), apps::Apps::default, apps::view) };
-            return vec![WindowSpec::new("nova-pill", preview).into(), WindowSpec::new("notes", notes).into(), WindowSpec::new("apps", apps).into(), WindowSpec::new("settings", settings).into()];
+            return vec![WindowSpec::new("nova-pill", preview).into(), WindowSpec::new("notes", notes).into(), WindowSpec::new("apps", apps).into(), WindowSpec::new("settings", settings).into(), WindowSpec::new("meetings", meetings).into()];
         }
         let host = App::new(spec("Nova", (1.0, 1.0), || (), |_, _| el())).windowless();
         // Windows start hidden; Nova opens them (tray clicks, "nova note …").
@@ -102,7 +113,13 @@ fn main() {
         let settings_app = App::new(spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view)).windowless();
         let settings = settings_app.handle();
         settings.set_color_scheme(ColorScheme::Dark);
-        let mut dispatcher = Dispatcher { pill: pill::pill_overlay(&host.handle()), tray: tray::create(), recording: false, notes, apps, settings };
+        let meetings_app = App::new(spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view))
+            .windowless()
+            .on_close(meetings::on_close)
+            .turn_scope(|_| {}, meetings::after_turn);
+        let meetings = meetings_app.handle();
+        meetings.set_color_scheme(ColorScheme::Dark);
+        let mut dispatcher = Dispatcher { pill: pill::pill_overlay(&host.handle()), tray: tray::create(), recording: false, notes, apps, settings, meetings };
         let quit = host.handle();
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines() {
@@ -117,7 +134,7 @@ fn main() {
             quit.quit();
         });
         emit(&Out::Ready);
-        vec![WindowSpec::from_app("host", host).into(), WindowSpec::from_app("notes", notes_app).into(), WindowSpec::from_app("apps", apps_app).into(), WindowSpec::from_app("settings", settings_app).into()]
+        vec![WindowSpec::from_app("host", host).into(), WindowSpec::from_app("notes", notes_app).into(), WindowSpec::from_app("apps", apps_app).into(), WindowSpec::from_app("settings", settings_app).into(), WindowSpec::from_app("meetings", meetings_app).into()]
     });
 }
 

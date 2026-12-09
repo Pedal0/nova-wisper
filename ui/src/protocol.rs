@@ -27,6 +27,8 @@ pub enum In {
     Apps(AppsState),
     #[serde(rename = "settings")]
     Settings(SettingsState),
+    #[serde(rename = "meetings")]
+    Meetings(MeetingsState),
     #[serde(rename = "quit")]
     Quit,
 }
@@ -134,6 +136,44 @@ pub enum Value {
     Text(String),
 }
 
+/// The Réunions window, as meetings.py's MeetingManager publishes it twice a second while shown.
+/// `segments` and `summary` come only when they changed (and on open), so the editor is never reset while typed in.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default)]
+pub struct MeetingsState {
+    pub open: bool,
+    pub recording: bool,
+    pub busy: bool,
+    pub probing: bool,
+    pub status: String,
+    pub summary_status: String,
+    /// "microphone" / "system" → 0..100.
+    pub levels: BTreeMap<String, f32>,
+    pub items: Vec<MeetingItem>,
+    pub selected: Option<String>,
+    pub segment: Option<String>,
+    pub tab: usize,
+    pub summary_rev: u64,
+    pub readonly: bool,
+    pub segments: Option<Vec<Segment>>,
+    pub summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+pub struct MeetingItem {
+    pub id: String,
+    pub title: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+pub struct Segment {
+    pub id: String,
+    pub when: String,
+    pub speaker: String,
+    pub text: String,
+}
+
 /// UI → Python, tagged by `"e"`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "e")]
@@ -166,6 +206,18 @@ pub enum Out {
         #[serde(skip_serializing_if = "Option::is_none")]
         startup: Option<bool>,
     },
+    #[serde(rename = "meeting.select")]
+    MeetingSelect { id: String },
+    #[serde(rename = "meeting.segment")]
+    MeetingSegment { id: String },
+    #[serde(rename = "meeting.tab")]
+    MeetingTab { index: usize },
+    /// The summary as typed, tagged with its meeting so a late edit never lands on another one.
+    #[serde(rename = "meeting.summary")]
+    MeetingSummary { id: String, text: String },
+    /// A button: record, import, delete, resume, cancel, listen, edit, name, generate, save_summary, copy, export, translate, hide.
+    #[serde(rename = "meeting.action")]
+    MeetingAction { id: String },
 }
 
 /// A line Nova sent, or `None` for anything unreadable: a bad line is skipped, never fatal.
@@ -176,6 +228,12 @@ pub fn parse_line(line: &str) -> Option<In> {
 /// Writes one event line and flushes, under the stdout lock so lines never interleave.
 pub fn emit(out: &Out) {
     let Ok(line) = serde_json::to_string(out) else { return };
+    // Events follow a click here; let Nova bring the tkinter dialog it may open (consent, approval) to the front.
+    #[cfg(windows)]
+    // SAFETY: a plain Win32 call without pointers; failure only means Windows keeps its foreground rules.
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(windows::Win32::UI::WindowsAndMessaging::ASFW_ANY);
+    }
     let mut stdout = std::io::stdout().lock();
     let _ = writeln!(stdout, "{line}");
     let _ = stdout.flush();

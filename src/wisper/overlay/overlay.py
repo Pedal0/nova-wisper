@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 from collections.abc import Callable
 import math
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -15,8 +16,9 @@ _WAVE_LO = (0x4A, 0x6E, 0xF5)
 _WAVE_HI = (0x90, 0xB8, 0xFF)
 _BAR_W, _BAR_G, _BAR_N = 3, 3, 5
 _PAD, _RADIUS = 5, 29
-_TICK_MS = 16
-_FADE_SPEED = 0.048           # ~21 ticks = 336ms (morph duration)
+_FRAME_SEC = 1 / 60
+_ENTER_SEC, _EXIT_SEC = 0.28, 0.18
+_TEXT_SEC = 0.18
 _ANIM_FRAMES = 28             # pre-generated frames: drop → pill
 _BAR_FREQS  = [1.00, 1.35, 0.75, 1.60, 0.90]
 _BAR_PHASES = [0.00, 0.52, 1.15, 1.87, 2.44]
@@ -37,6 +39,16 @@ def _lerp_color(lo: tuple[int, int, int], hi: tuple[int, int, int], t: float) ->
         int(lo[1] + t * (hi[1] - lo[1])),
         int(lo[2] + t * (hi[2] - lo[2])),
     )
+
+
+def _reduced_motion() -> bool:
+    enabled = ctypes.c_int(1)
+    try:
+        if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(enabled), 0):
+            return not enabled.value  # SPI_GETCLIENTAREAANIMATION
+    except (AttributeError, OSError):
+        pass
+    return False
 
 
 def _pill_body(w: int, h: int, shape_w: int, shape_h: int, radius: int) -> Image.Image:
@@ -131,10 +143,17 @@ class OverlayHUD:
         self._text_id: int = 0
         self._visible = False
         self._current_text = ""
-        self._type_after: str | None = None
+        self._text_target = ""
+        self._text_from = 0
+        self._text_started = 0.0
+        self._text_duration = _TEXT_SEC
         self._flash_after: str | None = None
         self._fade_raw = 0.0
-        self._tick_count = 0
+        self._tick_after: str | None = None
+        self._last_tick = self._next_tick = 0.0
+        self._rendered: tuple | None = None
+        self._timer_active = False
+        self._reduced_motion = False
         self._base_x = 0
         self._base_y = 0
         self._wave_x = 0
@@ -148,6 +167,7 @@ class OverlayHUD:
             pass
 
         self._root = tk.Tk()
+        self._root.withdraw()
         self._root.overrideredirect(True)
         self._root.wm_attributes("-topmost", True)
         self._root.wm_attributes("-transparentcolor", _CHROMA)
@@ -166,11 +186,11 @@ class OverlayHUD:
         )
         self._canvas.pack()
         self._root.bind("<Escape>", lambda _e: self.hide())
+        self._root.bind("<Destroy>", self._on_destroy, add="+")
 
         # Pre-generate frames (drop → pill)
         self._morph_frames = _make_morph_frames(self._width, self._height)
         self._build_pill()
-        self._root.after(_TICK_MS, self._tick)
 
     def _build_pill(self) -> None:
         assert self._canvas is not None
@@ -221,6 +241,7 @@ class OverlayHUD:
 
     def hide(self) -> None:
         self._visible = False
+        self.schedule(self._ensure_animation)
 
     def update(self, text: str) -> None:
         if self._root and self._visible:
@@ -253,79 +274,111 @@ class OverlayHUD:
             self._root.after(0, self._root.destroy)
 
     def _on_show(self) -> None:
-        if self._root is None or self._canvas is None:
+        if not self._visible or self._root is None or self._canvas is None:
             return
         # A newer flash or a dictation owns the pill: drop an older flash's auto-hide.
         if self._flash_after:
             self._root.after_cancel(self._flash_after)
             self._flash_after = None
-        self._canvas.itemconfig(self._text_id, text="", state="hidden")
-        for bid in self._bars:
-            self._canvas.itemconfig(bid, state="hidden")
-        self._current_text = ""
+        self._canvas.itemconfig(self._text_id, text="")
+        self._current_text = self._text_target = ""
+        self._reduced_motion = _reduced_motion()
         self._root.deiconify()
+        self._ensure_animation()
+
+    def _timer_precision(self, active: bool) -> None:
+        if active == self._timer_active:
+            return
+        try:
+            # Windows otherwise rounds 16 ms timers to ~31 ms. Release while idle.
+            fn = ctypes.windll.winmm.timeBeginPeriod if active else ctypes.windll.winmm.timeEndPeriod
+            if fn(1) == 0:
+                self._timer_active = active
+        except (AttributeError, OSError):
+            pass
+
+    def _on_destroy(self, event) -> None:
+        if event.widget is self._root:
+            for callback in (self._tick_after, self._flash_after):
+                if callback:
+                    self._root.after_cancel(callback)
+            self._timer_precision(False)
+            self._tick_after = self._flash_after = None
+            self._root = self._canvas = None
+
+    def _ensure_animation(self) -> None:
+        if self._root and (self._visible or self._fade_raw > 0):
+            self._timer_precision(not self._reduced_motion)
+            if self._tick_after is None:
+                self._last_tick = self._next_tick = time.perf_counter()
+                self._tick()
 
     # ── Main loop 60 fps ─────────────────────────────────────────────────────
 
     def _tick(self) -> None:
-        if self._root is None:
+        self._tick_after = None
+        if self._root is None or self._canvas is None:
             return
-
+        now = time.perf_counter()
+        elapsed = now - self._last_tick
+        self._last_tick = now
         target = 1.0 if self._visible else 0.0
         delta = target - self._fade_raw
-        if abs(delta) > 0.001:
-            self._fade_raw += math.copysign(min(abs(delta), _FADE_SPEED), delta)
-            self._fade_raw = max(0.0, min(1.0, self._fade_raw))
-
+        if self._reduced_motion:
+            self._fade_raw = target
+        elif delta:
+            duration = _ENTER_SEC if self._visible else _EXIT_SEC
+            self._fade_raw += math.copysign(min(abs(delta), elapsed / duration), delta)
         t = self._fade_raw
-
-        if t > 0.001:
+        if t > 0 or self._visible:
             # Morph frame: drop (0) → full pill (N-1)
-            fi = int(min(t, 0.9999) * _ANIM_FRAMES)
-            self._canvas.itemconfig(self._pill_img_id, image=self._morph_frames[fi])  # type: ignore[union-attr]
-
-            # Alpha: fast in, fast out
-            alpha = 1.0 - (1.0 - t) ** 2 if self._visible else t ** 2
-
-            # Rise: drop lifts from 40px below, ease-out
-            y_rise = int(40 * (1.0 - t) ** 1.6)
-
-            self._root.wm_attributes("-alpha", alpha)
-            self._root.geometry(
-                f"{self._width}x{self._height}+{self._base_x}+{self._base_y + y_rise}"
-            )
-
-            # Bars and text visible only once pill is formed (t > 85%)
+            fi = round(t * (len(self._morph_frames) - 1))
+            # The same curve in both directions prevents a jump when interrupted.
+            alpha = 1.0 - (1.0 - t) ** 2
+            y_rise = round(40 * (1.0 - t) ** 1.6)
             formed = t > 0.85
-            state = "normal" if formed else "hidden"
-            if self._canvas:
+            previous = self._rendered
+            if previous is None or fi != previous[0]:
+                self._canvas.itemconfig(self._pill_img_id, image=self._morph_frames[fi])
+            if previous is None or alpha != previous[1]:
+                self._root.wm_attributes("-alpha", alpha)
+            if previous is None or y_rise != previous[2]:
+                self._root.geometry(f"{self._width}x{self._height}+{self._base_x}+{self._base_y + y_rise}")
+            if previous is None or formed != previous[3]:
+                state = "normal" if formed else "hidden"
                 self._canvas.itemconfig(self._text_id, state=state)
                 for bid in self._bars:
                     self._canvas.itemconfig(bid, state=state)
+            self._rendered = fi, alpha, y_rise, formed
             if formed:
-                self._update_bars()
-
-        elif not self._visible:
+                self._update_bars(0.0 if self._reduced_motion else now)
+            if self._visible:
+                self._update_text(now)
+        else:
+            self._root.wm_attributes("-alpha", 0.0)
             self._root.withdraw()
-            self._current_text = ""
-            if self._canvas:
-                self._canvas.itemconfig(self._text_id, text="", state="hidden")
-                for bid in self._bars:
-                    self._canvas.itemconfig(bid, state="hidden")
+            self._current_text = self._text_target = ""
+            self._rendered = None
 
-        self._tick_count += 1
-        self._root.after(_TICK_MS, self._tick)
+        if (self._visible or t > 0) and not self._reduced_motion:
+            self._next_tick += _FRAME_SEC
+            finished = time.perf_counter()
+            if self._next_tick <= finished:
+                self._next_tick = finished + _FRAME_SEC
+            delay = max(1, math.ceil((self._next_tick - finished) * 1000))
+            self._tick_after = self._root.after(delay, self._tick)
+        else:
+            self._timer_precision(False)
 
-    def _update_bars(self) -> None:
+    def _update_bars(self, t: float) -> None:
         if self._canvas is None:
             return
-        t = self._tick_count * _TICK_MS / 1000.0
         cy = self._height // 2
         for i, bid in enumerate(self._bars):
-            h = 2 + int(6 * (
+            h = 2 + 6 * (
                 0.6 * (0.5 + 0.5 * math.sin(t * _BAR_FREQS[i] * 5.0 + _BAR_PHASES[i])) +
                 0.4 * abs(math.sin(t * _BAR_FREQS[i] * 2.3 + _BAR_PHASES[i] * 0.7))
-            ))
+            )
             bx = self._wave_x + i * (_BAR_W + _BAR_G)
             self._canvas.coords(bid, bx, cy - h, bx + _BAR_W, cy + h)
             self._canvas.itemconfig(bid, fill=_lerp_color(_WAVE_LO, _WAVE_HI, h / 8.0))
@@ -333,16 +386,14 @@ class OverlayHUD:
     # ── Typewriter ───────────────────────────────────────────────────────────
 
     def _start_type(self, text: str) -> None:
-        if self._type_after and self._root:
-            self._root.after_cancel(self._type_after)
-            self._type_after = None
+        if not self._visible or self._root is None or self._canvas is None:
+            return
         full = text or ""
         cur = self._current_text or ""
-
-        if full == cur:
-            return  # nothing to do
-
-        if cur.startswith(full):
+        if full == self._text_target:
+            return
+        self._text_target = full
+        if self._reduced_motion or cur.startswith(full):
             # ASR shortened the text (correction) — truncate without retyping
             self._current_text = full
             if self._canvas:
@@ -357,18 +408,20 @@ class OverlayHUD:
             else:
                 break
 
-        self._current_text = full[:common]
-        if common == 0 and self._canvas:
-            self._canvas.itemconfig(self._text_id, text="")
-        self._type_char(full, common)
+        self._text_from = common
+        self._text_started = time.perf_counter()
+        self._text_duration = min(_TEXT_SEC, (len(full) - common) * .012)
+        self._ensure_animation()
 
-    def _type_char(self, full: str, i: int) -> None:
-        if not self._visible or self._root is None or self._canvas is None:
+    def _update_text(self, now: float) -> None:
+        if self._current_text == self._text_target:
             return
-        self._current_text = full[:i]
-        self._canvas.itemconfig(self._text_id, text=self._visible_text(self._current_text))
-        if i < len(full):
-            self._type_after = self._root.after(26, self._type_char, full, i + 1)
+        progress = min(1.0, (now - self._text_started) / self._text_duration)
+        count = self._text_from + math.ceil((len(self._text_target) - self._text_from) * progress)
+        text = self._text_target[:count]
+        if text != self._current_text:
+            self._current_text = text
+            self._canvas.itemconfig(self._text_id, text=self._visible_text(text))
 
     def _visible_text(self, text: str) -> str:
         """Truncates from the start with '…' if text exceeds available width."""
@@ -376,7 +429,11 @@ class OverlayHUD:
             return text
         if self._font.measure(text) <= self._text_max_w:
             return text
-        t = text
-        while t and self._font.measure("…" + t) > self._text_max_w:
-            t = t[1:]
-        return "…" + t
+        lo, hi = 0, len(text)
+        while lo < hi:
+            middle = (lo + hi) // 2
+            if self._font.measure("…" + text[middle:]) > self._text_max_w:
+                lo = middle + 1
+            else:
+                hi = middle
+        return "…" + text[lo:]

@@ -212,6 +212,8 @@ def test_settings_has_no_language_choice_for_automatic_speech_or_minutes(root, t
     manager = SettingsWindow(lambda fn: fn(), tmp_path / "config.yaml", Config, lambda cfg: None, tmp_path, lambda: None, lambda: None)
     manager._open()
     assert "language" not in manager.variables and "meeting_language" not in manager.variables
+    book = next(w for w in manager.win.winfo_children() if w.winfo_class() == "TNotebook")
+    assert "Voix" not in [book.tab(tab, "text") for tab in book.tabs()]
     manager.win.destroy()
 
 

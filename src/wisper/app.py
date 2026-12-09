@@ -130,6 +130,7 @@ def main() -> int:
         note_callback=notes.on_note,
         app_callback=launcher.handle,
         live_preview=cfg.live_preview,
+        error_callback=lambda error: overlay.flash("Dictée indisponible · vérifier Paramètres", duration_ms=5000),
     )
 
     listening = True
@@ -156,7 +157,7 @@ def main() -> int:
                 overlay.flash("Repli Parakeet actif", duration_ms=4000)
         except Exception:
             if not meeting_active and not paused and not quitting:
-                overlay.flash("Dictée indisponible · vérifier Paramètres", duration_ms=4000)
+                overlay.flash("Dictée indisponible · vérifier Paramètres", duration_ms=5000)
             raise
 
     hotkey = HotkeyListener(cfg.hotkey, on_press=guarded_press, on_release=guarded_release)
@@ -170,6 +171,9 @@ def main() -> int:
             if not state:
                 transcriber.unload()
                 orch.cancel()
+            elif not paused and not meeting_active and not quitting:
+                transcriber.resume()
+                transcriber.preload()
         logger.info("Listening %s", "enabled" if state else "disabled")
 
     def announce_ready() -> None:
@@ -185,8 +189,9 @@ def main() -> int:
             if paused:
                 transcriber.unload()
                 orch.cancel()
-            elif not meeting_active and not quitting:
+            elif listening and not meeting_active and not quitting:
                 transcriber.resume()
+                transcriber.preload()
             overlay.flash("Nova en pause" if paused else "Nova prête", duration_ms=1500)
 
     def resources(acquire: bool) -> None:
@@ -198,8 +203,9 @@ def main() -> int:
             if acquire:
                 transcriber.unload()
                 orch.cancel()
-            elif not paused and not quitting:
+            elif listening and not paused and not quitting:
                 transcriber.resume()
+                transcriber.preload()
 
     def apply_config(value):
         nonlocal cfg
@@ -228,7 +234,7 @@ def main() -> int:
             orch.cancel()
             logger.info("Model switched to %s (saved).", key)
             if paused or not listening or meeting_active:
-                overlay.flash("Model saved — loads on next dictation", duration_ms=2000)
+                overlay.flash("Model saved — preloads when dictation resumes", duration_ms=2000)
                 return
             overlay.flash("Loading model...", duration_ms=60000)
             try:
@@ -244,6 +250,7 @@ def main() -> int:
             if quitting:
                 return
             meetings_manager.save_pending()
+            settings.close()
             quitting = True
             def finish():
                 try:
@@ -297,6 +304,7 @@ def main() -> int:
     def _start_background() -> None:
         hotkey.start()
         tray.run_detached()
+        transcriber.preload()
         logger.info("Nova ready (%s). Hold '%s' to dictate.", transcriber.backend, cfg.hotkey)
         if transcriber.backend != cfg.backend:
             overlay.flash("Parakeet fallback active", duration_ms=4000)

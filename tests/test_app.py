@@ -19,19 +19,27 @@ def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkey
     monkeypatch.setattr(instance, "acquire_instance", lambda: SimpleNamespace(close=lambda: None))
     callbacks = {}
     closed = threading.Event()
+    started = threading.Event()
 
     class Engine:
         def __init__(self, config, root):
             self.config, self.backend = config, config.backend
             self.loaded, self.loads = False, 0
+            self.enabled, self.preloads = True, 0
             callbacks["engine"] = self
         def resume(self):
-            pass
+            self.enabled = True
+        def preload(self):
+            if self.enabled:
+                self.preloads += 1
+            started.set()
         def load(self):
+            self.resume()
             self.loaded = True
             self.loads += 1
         def unload(self):
             self.loaded = False
+            self.enabled = False
 
     class Overlay:
         _root = None
@@ -47,6 +55,9 @@ def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkey
             closed.set()
         def start(self):
             try:
+                assert started.wait(5)
+                engine = callbacks["engine"]
+                assert engine.preloads == 1
                 if mode == "paused":
                     callbacks["on_pause_toggle"](True)
                 elif mode == "disabled":
@@ -60,9 +71,19 @@ def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkey
                 assert current.backend == "cohere" and current.cohere_model == "nano"
                 assert load_config(tmp_path / "config.yaml") == current
                 assert current.summary_base_url == config.summary_base_url
+                callbacks["resources"](True)
+                callbacks["resources"](False)
+                assert engine.preloads == (2 if mode in ("listening", "meeting") else 1)
+                if mode == "paused":
+                    callbacks["on_pause_toggle"](False)
+                elif mode == "disabled":
+                    callbacks["on_toggle"](True)
+                assert engine.preloads == 2
             finally:
+                preloads = callbacks["engine"].preloads
                 callbacks["on_quit"]()
                 assert closed.wait(5), "shutdown must not deadlock"
+                assert callbacks["engine"].preloads == preloads
 
     def make_meetings(schedule, tk_root, root, get_config, resources, **kwargs):
         callbacks.update(get_config=get_config, resources=resources)
@@ -80,9 +101,14 @@ def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkey
     monkeypatch.setattr(app, "TextInjector", lambda: None)
     monkeypatch.setattr(app, "Orchestrator", lambda **kwargs: SimpleNamespace(
         cancel=lambda: None, on_press=lambda: None, on_release=lambda: None))
-    monkeypatch.setattr(app, "HotkeyListener", lambda *args, **kwargs: SimpleNamespace(
-        start=lambda: None, stop=lambda: None))
+    def make_hotkey(*args, **kwargs):
+        callbacks.update(kwargs)
+        return SimpleNamespace(start=lambda: None, stop=lambda: None)
+    monkeypatch.setattr(app, "HotkeyListener", make_hotkey)
     monkeypatch.setattr(meetings, "MeetingManager", make_meetings)
-    monkeypatch.setattr(settings, "SettingsWindow", lambda *args: SimpleNamespace(open_window=lambda: None))
+    def make_settings(*args):
+        callbacks["apply_config"] = args[3]
+        return SimpleNamespace(open_window=lambda: None, close=lambda: None)
+    monkeypatch.setattr(settings, "SettingsWindow", make_settings)
     monkeypatch.setattr(tray, "TrayApp", make_tray)
     assert app.main() == 0

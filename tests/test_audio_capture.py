@@ -1,6 +1,32 @@
 import numpy as np
+import pytest
+from types import SimpleNamespace
 
 from wisper.audio_capture import AudioCapture
+
+
+def test_failed_stream_start_releases_microphone(monkeypatch):
+    closed = []
+    def start():
+        raise RuntimeError("device failed")
+    monkeypatch.setattr("wisper.audio_capture.sd.InputStream", lambda **kwargs: SimpleNamespace(
+        start=start, close=lambda: closed.append(True)))
+    cap = AudioCapture()
+    with pytest.raises(RuntimeError, match="device failed"):
+        cap.start()
+    assert closed == [True] and cap._stream is None and not cap._capturing
+
+
+def test_failed_stream_stop_still_closes_microphone():
+    closed = []
+    def stop():
+        raise RuntimeError("device stopped responding")
+    cap = AudioCapture()
+    cap._capturing = True
+    cap._stream = SimpleNamespace(stop=stop, close=lambda: closed.append(True))
+    with pytest.raises(RuntimeError, match="device stopped"):
+        cap.stop()
+    assert closed == [True] and cap._stream is None and not cap._capturing
 
 
 def test_frames_accumulate_in_buffer():

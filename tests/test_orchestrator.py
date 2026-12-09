@@ -35,6 +35,33 @@ class FakeInjector:
     def type(self, t): self.typed.append(t)
 
 
+def test_empty_preview_and_chunk_clear_previously_displayed_text():
+    orch = make_orch()
+    orch.audio._buf = np.ones(48000, dtype=np.float32)
+    orch._tick_partial()
+    assert orch.overlay.texts[-1]
+    orch.transcriber.transcribe = lambda *args: ""
+    orch.audio._buf = np.ones(64000, dtype=np.float32)
+    orch._next_preview = 0
+    orch._tick_partial()
+    assert orch.overlay.texts[-1] == ""
+    orch._last_partial = "old preview"
+    orch._committed = "accepted"
+    orch._commit_chunk(orch.audio._buf, 48000)
+    assert orch.overlay.texts[-1] == "accepted" and orch._last_partial == ""
+
+
+def test_empty_transcript_never_injects_or_routes_commands():
+    orch = make_orch()
+    orch.partial_interval_sec = 60
+    routed = []
+    orch.note_callback = orch.app_callback = routed.append
+    orch.transcriber.transcribe = lambda *args: ""
+    orch.on_press()
+    orch.on_release()
+    assert not orch.injector.typed and not routed
+
+
 def make_orch():
     return Orchestrator(
         audio=FakeAudio(), transcriber=FakeTranscriber(),
@@ -154,9 +181,10 @@ def test_nova_command_routed_even_when_chunked():
     assert o.injector.typed == []
 
 
-def test_long_speech_without_pause_is_force_split():
+@pytest.mark.parametrize("seconds", [14, 40])
+def test_long_speech_without_pause_is_force_split(seconds):
     rng = np.random.default_rng(1)
-    speech = (rng.standard_normal(16000 * 14) * 0.3).astype(np.float32)
+    speech = (rng.standard_normal(16000 * seconds) * 0.3).astype(np.float32)
     dip_at = 16000 * 7
     speech[dip_at:dip_at + 8000] = 0.0  # respiration au milieu
 
@@ -200,7 +228,7 @@ def test_no_preview_still_commits_phrases_at_silence():
     assert o.injector.typed == ["bonjour tout le monde"]
 
 
-def test_slow_preview_finishes_before_final_decode_and_new_capture():
+def test_release_reuses_inflight_preview_and_blocks_new_capture():
     o = make_orch()
     entered, finish, stopped = threading.Event(), threading.Event(), threading.Event()
     calls = []
@@ -236,8 +264,49 @@ def test_slow_preview_finishes_before_final_decode_and_new_capture():
             release.join(5)
         o.cancel()
     assert not release.is_alive()
-    assert calls == [16000, 16000]
+    assert calls == [16000]
     assert o.injector.typed == ["bonjour"]
+    assert o._preview_audio is None
+
+
+@pytest.mark.parametrize("tail_level", [0, .00001, .003, .3])
+def test_preview_cache_reuses_silence_but_decodes_even_quiet_appended_speech(tail_level):
+    o = make_orch()
+    o.audio._buf = speech_then_silence(silence_sec=.2)
+    calls = []
+    def decode(samples):
+        calls.append(len(samples))
+        return "début" if len(calls) == 1 else "début et suite"
+    o.transcriber.transcribe = decode
+    o._tick_partial()
+    o._next_preview = 0
+    o._tick_partial()
+    assert len(calls) == 1  # unchanged preview
+    o.audio._buf = np.concatenate([o.audio._buf, np.full(1600, tail_level, dtype=np.float32)])
+    o.audio.stop = o.audio.snapshot
+    o._capturing = True
+    o.on_release()
+    assert len(calls) == (1 if tail_level == 0 else 2)
+    assert o.injector.typed == (["début"] if tail_level == 0 else ["début et suite"])
+
+
+def test_pause_is_committed_after_speech_has_already_resumed():
+    o = make_orch()
+    first = speech_then_silence()
+    o.audio._buf = np.concatenate([first, np.ones(16000, dtype=np.float32)])
+    o.audio.stop = o.audio.snapshot
+    o._next_preview = float("inf")  # phrase detection is independent of preview cadence
+    o._capturing = True
+    sizes = []
+    def decode(samples):
+        sizes.append(len(samples))
+        return "première phrase" if len(sizes) == 1 else "deuxième phrase"
+    o.transcriber.transcribe = decode
+    o._tick_partial()
+    assert o._offset == len(first)
+    o.on_release()
+    assert sizes == [len(first), 16000]
+    assert o.injector.typed == ["première phrase deuxième phrase"]
 
 
 def test_release_during_chunk_commit_does_not_duplicate_or_drop_audio():
@@ -330,12 +399,17 @@ def test_disabled_preview_does_not_decode_unfinished_speech():
 
 def test_decode_error_cleans_up_and_allows_next_dictation():
     o = make_orch()
-    o.transcriber.transcribe = lambda _: (_ for _ in ()).throw(RuntimeError("decode failed"))
+    o.partial_interval_sec = 60
     o.on_press()
+    o.audio._buf = np.full(8000, .5, dtype=np.float32)
+    o._next_preview = 0
+    o._tick_partial()
+    o.transcriber.transcribe = lambda _: (_ for _ in ()).throw(RuntimeError("decode failed"))
     with pytest.raises(RuntimeError, match="decode failed"):
         o.on_release()
     assert o.overlay.hidden
     assert not o.audio.started
+    assert o._preview_audio is None
     o.transcriber = FakeTranscriber()
     o.on_press()
     o.on_release()

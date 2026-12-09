@@ -54,6 +54,12 @@ def test_legacy_config_keeps_parakeet(tmp_path):
     assert cfg.selected_model_dir(tmp_path) == tmp_path / "models/old"
 
 
+def test_legacy_owner_filter_is_ignored(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text('owner_voice_only: true\nbackend: cohere\n', encoding="utf-8")
+    assert load_config(path) == Config(backend="cohere")
+
+
 def test_variant_selects_correct_directory(tmp_path):
     assert Config(backend="cohere").selected_model_dir(tmp_path).name == "cohere-transcribe-2.0-nano"
     assert Config(backend="cohere", cohere_model="2.0").selected_model_dir(tmp_path).name == "cohere-transcribe-2.0"

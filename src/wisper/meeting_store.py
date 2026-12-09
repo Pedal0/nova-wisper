@@ -44,7 +44,15 @@ def write_json(path: Path, data: dict | list) -> None:
 
 
 def read_json(path: Path) -> dict:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    for attempt in range(20):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            break
+        except PermissionError:
+            # Windows can briefly deny reads while another process replaces a checkpoint.
+            if attempt == 19:
+                raise
+            time.sleep(.05)
     if not isinstance(data, dict) or data.get("version") != 1:
         raise ValueError(f"Format non pris en charge : {path.name}")
     return data
@@ -223,11 +231,6 @@ class VoiceProfiles:
                          "embeddings": (refs + [normalized(v).tolist() for v in vectors])[-8:]}
         write_json(self.path, {"version": 1, "profiles": profiles})
         return key
-
-    def delete(self, key: str) -> None:
-        profiles = self.load()
-        profiles.pop(key, None)
-        write_json(self.path, {"version": 1, "profiles": profiles})
 
 
 def edit_segment(data: dict, segment_id: str, text: str, speaker_id: str) -> None:

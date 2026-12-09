@@ -53,6 +53,27 @@ def test_atomic_update_retries_windows_reader_lock(tmp_path, monkeypatch):
     assert len(calls) == 2 and read_json(tmp_path / "meeting.json") == document()
 
 
+@pytest.mark.parametrize("failures", [1, 20])
+def test_checkpoint_read_retries_transient_lock_but_propagates_persistent_error(tmp_path, monkeypatch, failures):
+    path = tmp_path / "meeting.json"
+    write_json(path, document())
+    read = Path.read_text
+    calls = []
+    def locked(source, **kwargs):
+        calls.append(source)
+        if len(calls) <= failures:
+            raise PermissionError("checkpoint locked")
+        return read(source, **kwargs)
+    monkeypatch.setattr(Path, "read_text", locked)
+    monkeypatch.setattr("wisper.meeting_store.time.sleep", lambda seconds: None)
+    if failures == 20:
+        with pytest.raises(PermissionError, match="checkpoint locked"):
+            read_json(path)
+    else:
+        assert read_json(path) == document()
+    assert len(calls) == min(failures + 1, 20)
+
+
 def test_rotating_wav_headers_and_crash_recovery(tmp_path):
     folder = create_meeting(tmp_path)
     data = read_json(folder / "meeting.json")
@@ -111,9 +132,8 @@ def test_voice_margin_model_and_manual_correction(tmp_path):
     a = store.remember("Alice", [[1, 0]], EMBEDDING_MODEL)
     assert match_voice([1, 0], store.load(), EMBEDDING_MODEL)[0] == a
     assert match_voice([1, 0], store.load(), "different-model")[0] is None
-    b = store.remember("Bob", [[.99, .01]], EMBEDDING_MODEL)
+    store.remember("Bob", [[.99, .01]], EMBEDDING_MODEL)
     assert match_voice([1, 0], store.load(), EMBEDDING_MODEL)[0] is None
-    store.delete(b)
     assert match_voice([0, 1], store.load(), EMBEDDING_MODEL)[0] is None
     speakers = {}
     assert speaker_for([1, 0], speakers, store.load()) == speaker_for([1, .01], speakers, store.load())

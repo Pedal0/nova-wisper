@@ -83,14 +83,21 @@ class AudioCapture:
             self._stream.start()
         except Exception:
             self._capturing = False
-            self._stream = None
+            try:
+                if self._stream is not None:
+                    self._stream.close()
+            finally:
+                self._stream = None
             raise
 
     def stop(self, start: int = 0) -> np.ndarray:
         """Clean stop: close the stream and return its uncommitted tail."""
         self._capturing = False
         if self._stream is not None:
-            self._stream.stop()
-            self._stream.close()
+            stream = self._stream
             self._stream = None
+            try:
+                stream.stop()
+            finally:
+                stream.close()
         return self._drain(start)

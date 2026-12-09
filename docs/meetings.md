@@ -34,7 +34,7 @@ Le bouton Muet de Teams ne coupe pas le micro de Nova. Un casque limite le retou
 
 Le moteur ASR et les modèles de voix restent chargés entre les lots pour éviter de payer leur chargement à chaque fois. Le processus est libéré à la fin du traitement. Le délai après arrêt dépend du dernier lot (au plus 10 secondes d’audio par piste), du retard affiché et de la vitesse du PC : une machine plus lente que le débit audio peut accumuler du travail. **Transcribe 2.0 est le modèle de réunion par défaut** ; le choix du modèle dans Paramètres est respecté.
 
-La dictée est suspendue pendant la capture et son traitement. Son processus modèle est arrêté pour libérer la RAM. Ensuite, son état Listening/pause est conservé ; le modèle se recharge à la prochaine dictée. Notes et App Launcher restent accessibles.
+La dictée est suspendue pendant la capture et son traitement. Son processus modèle est arrêté pour libérer la RAM. Ensuite, son état Listening/pause est conservé ; le modèle se précharge en arrière-plan si la dictée est active. Notes et App Launcher restent accessibles.
 
 ## Importer une réunion existante
 
@@ -55,7 +55,7 @@ Les timestamps sont ceux des **segments**, pas un alignement mot à mot. Sélect
 
 Un texte corrigé manuellement est conservé à la reprise ; changer seulement son attribution laisse sa transcription en attente. Fusionner ou séparer une voix recalcule ses références locales à partir des passages fiables réattribués.
 
-**Nommer / mémoriser la voix** renomme l’intervenant. Une confirmation distincte permet d’enregistrer sa voix pour les réunions suivantes. Il faut au moins trois secondes cumulées de passages fiables (chacun d’au moins 1,5 seconde), sans chevauchement ni écho identifié. Les profils se renomment et s’effacent dans **Paramètres → Voix**.
+**Nommer / mémoriser la voix** renomme l’intervenant. Une confirmation distincte permet d’enregistrer sa voix pour les réunions suivantes. Il faut au moins trois secondes cumulées de passages fiables (chacun d’au moins 1,5 seconde), sans chevauchement ni écho identifié.
 
 La reconnaissance est une proposition corrigeable. Les seuils de similarité sont conservateurs mais ne constituent pas une probabilité d’identité ; ils demandent une validation sur les voix et micros réels. Un changement de microphone, une voix courte ou plusieurs personnes parlant ensemble peuvent empêcher une correspondance. Les passages mélangés restent « Voix à identifier ». Si les modèles de diarisation manquent ou lèvent une erreur Python, la transcription continue sans attribution. Un plantage natif peut interrompre le processus de traitement ; la capture et les checkpoints déjà écrits sont conservés.
 

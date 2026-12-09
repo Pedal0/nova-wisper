@@ -149,7 +149,7 @@ To distribute Nova, copy the entire `dist/Nova/` folder. No Python installation 
 
 ## Usage
 
-Launch `dist/Nova/Nova.exe` (or `uv run --extra cohere --extra meetings python src/wisper/app.py` in dev). A blue icon appears in the system tray. The dictation model loads on first use in a separate process. `nova.log` records application errors. While final transcription is running, new push-to-talk presses are ignored until it completes.
+Launch `dist/Nova/Nova.exe` (or `uv run --extra cohere --extra meetings python src/wisper/app.py` in dev). A blue icon appears in the system tray. The dictation model preloads in the background in a separate process. `nova.log` records application errors. While final transcription is running, new push-to-talk presses are ignored until it completes.
 
 | Action | Result |
 |---|---|

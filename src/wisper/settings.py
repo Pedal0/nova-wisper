@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
-from wisper.meeting_store import VoiceProfiles, user_data_dir, write_json
 from wisper.secrets import load_api_key, save_summary_settings
 from wisper.windows_ui import scroll_form, window
 
@@ -45,7 +44,7 @@ class SettingsWindow:
             return
         self.original = self.get_config()
         self.win = window("Nova — Paramètres")
-        self.win.protocol("WM_DELETE_WINDOW", self.win.destroy)
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
         book = ttk.Notebook(self.win)
         book.pack(fill="both", expand=True, padx=12, pady=12)
         self.variables = {}
@@ -110,10 +109,9 @@ class SettingsWindow:
                           "Une API locale peut fonctionner sans clé. Les données vocales restent sur le PC.\n"
                           "Le réseau utilise les paramètres de proxy Windows / les variables HTTP_PROXY et HTTPS_PROXY.",
                           wraplength=650).grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=18)
-        self._voices_tab(book)
         self.status = tk.StringVar(value="Réunions/API : prochaine utilisation. Dictée/raccourci : redémarrer Nova.")
         footer = ttk.Frame(self.win, padding=12)
-        footer.pack(fill="x")
+        footer.pack(side="bottom", fill="x", before=book)
         ttk.Label(footer, textvariable=self.status, wraplength=600).pack(side="left", fill="x", expand=True)
         ttk.Button(footer, text="Enregistrer", command=self._save).pack(side="right")
 
@@ -122,42 +120,9 @@ class SettingsWindow:
         if path:
             self.variables["meeting_directory"].set(path)
 
-    def _voices_tab(self, book):
-        page = ttk.Frame(book, padding=16)
-        book.add(page, text="Voix")
-        ttk.Label(page, text="Voix mémorisées sur ce PC. Les passages ambigus ne servent pas à créer un profil.", wraplength=700).pack(anchor="w", pady=(0, 12))
-        tree = ttk.Treeview(page, columns=("name",), show="headings", selectmode="browse")
-        tree.heading("name", text="Intervenant")
-        tree.pack(fill="both", expand=True)
-        store = VoiceProfiles()
-        def refresh():
-            tree.delete(*tree.get_children())
-            try:
-                profiles = store.load()
-            except (ValueError, OSError, KeyError) as exc:
-                messagebox.showerror("Voix", str(exc), parent=self.win)
-                return
-            for key, profile in profiles.items():
-                tree.insert("", "end", iid=key, values=(profile["name"],))
-        def remove():
-            if tree.selection() and messagebox.askyesno("Supprimer la voix", "Oublier ce profil vocal pour les prochaines réunions ?", parent=self.win):
-                store.delete(tree.selection()[0])
-                refresh()
-        def rename():
-            if tree.selection():
-                profiles = store.load()
-                key = tree.selection()[0]
-                name = simpledialog.askstring("Intervenant", "Nom", initialvalue=profiles[key]["name"], parent=self.win)
-                if name and name.strip():
-                    profiles[key]["name"] = name.strip()
-                    write_json(store.path, {"version": 1, "profiles": profiles})
-                    refresh()
-        refresh()
-        buttons = ttk.Frame(page)
-        buttons.pack(fill="x", pady=12)
-        ttk.Button(buttons, text="Renommer", command=rename).pack(side="left")
-        ttk.Button(buttons, text="Oublier la voix", command=remove).pack(side="left", padx=8)
-        ttk.Label(page, text="Stockage local : " + str(user_data_dir()), wraplength=700).pack(anchor="w")
+    def close(self):
+        if self.win and self.win.winfo_exists():
+            self.win.destroy()
 
     def _save(self):
         try:
@@ -174,6 +139,6 @@ class SettingsWindow:
             if self.startup_cmd:
                 from wisper.tray import set_startup
                 set_startup(self.startup_cmd if self.startup.get() else None)
-            self.status.set("Enregistré. Réunions/API : prochaine utilisation. Redémarrer Nova pour la dictée et le raccourci.")
+            self.status.set("Enregistré. Réunions/API : prochaine utilisation. Dictée/raccourci : redémarrer Nova.")
         except (ValueError, TypeError, OSError, RuntimeError) as exc:
             messagebox.showerror("Paramètres", str(exc), parent=self.win)

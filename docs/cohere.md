@@ -21,7 +21,7 @@ uv run --extra cohere --extra meetings python src/wisper/app.py
 Pick the engine in the tray **Model** menu: the choice is saved to `config.yaml`
 (`backend` and `cohere_model`) and applied without restarting. Only downloaded
 models can be selected. During a meeting, pause or Listening OFF, the choice is
-saved and the engine loads on the next dictation. To install the optional 2B model, run the downloader with
+saved and the engine preloads when dictation resumes. To install the optional 2B model, run the downloader with
 `--model 2.0`. Keep `cohere_model_dir: ""` to automatically use the matching folder.
 The legacy `model_dir` setting is the Parakeet path, including for fallback.
 
@@ -91,7 +91,8 @@ Cohere has **no native streaming**. Nova decodes at pauses and refreshes the
 unfinished phrase periodically; only the final combined text is injected on key
 release. There is at most one inference at a time. The microphone stops as soon
 as the key is released, even if an outstanding preview is slow. Finalization
-waits for it before decoding the remaining audio; new presses during finalization
+waits for it and reuses its text if the remaining audio is identical (or only adds
+digital silence after a silent ending); new presses during finalization
 are ignored. Pause, Listening OFF and Quit cancel pending dictation.
 
 For less CPU usage, set `live_preview: false`: phrases still appear after pauses,
@@ -100,6 +101,9 @@ but Nova does not repeatedly decode the unfinished tail. Increasing
 phrase commits; it does not disable previews (use `live_preview` for that).
 Silence detection caps the configured threshold at 10% of the current segment's
 RMS level, so low-volume speech is not repeatedly committed as silence.
+Pauses are checked every 100 ms independently of preview frequency, including
+pauses that ended while an earlier decode was running. The selected model preloads
+asynchronously at startup and when active dictation resumes after a pause or meeting.
 
 Committed audio frames are released before the next preview, rather than retained
 until key release. Only unprocessed audio stays buffered. With
@@ -114,6 +118,25 @@ separate LLM cleanup request. Meeting minutes use the dominant transcript langua
 **Traduire le CR…** creates a separate translation of the finished document on request.
 
 ## Reproducible measurements
+
+### Push-to-talk finalization (2026-12-09)
+
+With Nano / CPU / four threads / automatic language / clean mode, two-second
+previews and 12-second maximum chunks, a paced 24.015-second synthetic French
+recording took **4.430 s before** and **1.061 s after** from key release to the final
+transcript sink (about **76% less waiting**). Both transcripts retained all three
+repeated passages word for word. A first post-change run, concurrent with the test
+suite, measured 1.015 s; the 1.061 s confirmation ran without that suite.
+
+The confirmation used 12 shorter decodes instead of eight longer ones, totaling
+10.88 s of inference rather than 14.39 s. Cold process/model loading still takes
+seconds (12.02 s in the confirmation); background preloading moves that work ahead
+of the first dictation when startup has had time to finish. These are individual
+local WAV replays, without microphone capture or Windows text injection, not a
+guarantee of instantaneous transcription. Raw results and the local fixture replay
+are under `build/dictation-latency-*.json` and `build/check_dictation_latency.py`.
+
+### Automatic language
 
 Automatic-language smoke check (2026-12-09): **Nano / clean** and **Transcribe 2.0 /
 verbatim**, both configured with `language: auto`, correctly retained English and
@@ -188,7 +211,7 @@ before/after buffer, excerpt, interface and package measurements. The
 versus API flows.
 
 For the lowest idle memory, **Pause** terminates the dictation model process;
-the next dictation reloads it. Meeting processing also terminates its worker when
+resuming active dictation preloads it again. Meeting processing also terminates its worker when
 finished or cancelled. `meeting_model: nano` offers the existing lower-memory
 alternative to Transcribe 2.0 for meetings.
 

@@ -11,7 +11,7 @@ from wisper.windows_ui import scroll_form, window
 SECTIONS = {
     "Général": [("hotkey", "Raccourci de dictée"), ("microphone_device", "Micro de dictée (nom sounddevice, vide = défaut)"),
                  ("log_level", "Niveau des journaux")],
-    "Dictée": [("backend", "Moteur"), ("cohere_model", "Modèle Cohere"), ("language", "Langue"),
+    "Dictée": [("backend", "Moteur"), ("cohere_model", "Modèle Cohere"),
                 ("transcript_mode", "Mode du texte"), ("live_preview", "Afficher l’aperçu"),
                 ("partial_interval_sec", "Intervalle de l’aperçu (s)"), ("realtime_typing", "Découper aux pauses"),
                 ("silence_sec", "Durée du silence (s)"), ("silence_threshold", "Seuil du silence"),
@@ -19,7 +19,7 @@ SECTIONS = {
                 ("overlay_width", "Largeur de l’overlay (px)"), ("fallback_to_parakeet", "Repli local Parakeet")],
     "Réunions": [("meeting_microphone", "Microphone (vide = défaut Windows)"),
                   ("meeting_output", "Son PC : sortie à enregistrer"), ("meeting_directory", "Dossier des réunions (vide = profil utilisateur)"),
-                  ("meeting_model", "Modèle de transcription"), ("meeting_language", "Langue de la réunion")],
+                  ("meeting_model", "Modèle de transcription")],
     "Modèles": [("device", "Calcul"), ("num_threads", "Threads CPU"), ("model_dir", "Dossier Parakeet"),
                 ("cohere_model_dir", "Dossier Cohere dictée (vide = automatique)")],
     "Compte rendu": [("summary_base_url", "URL API compatible OpenAI (…/v1)"), ("summary_model", "Identifiant du modèle"),
@@ -66,6 +66,9 @@ class SettingsWindow:
                     widget = ttk.Entry(form, textvariable=variable)
                 widget.grid(row=row, column=1, sticky="ew", pady=9)
             row = len(fields)
+            if title == "Dictée":
+                ttk.Label(form, text="La langue est détectée automatiquement. Le texte reste dans la langue parlée, sans traduction.",
+                          wraplength=650).grid(row=row, column=0, columnspan=2, sticky="w", pady=18)
             if title == "Général":
                 from wisper.tray import startup_enabled
                 self.startup = tk.BooleanVar(value=startup_enabled())
@@ -76,7 +79,8 @@ class SettingsWindow:
             if title == "Réunions":
                 ttk.Button(form, text="Choisir le dossier…", command=self._choose_folder).grid(row=row, column=1, sticky="w")
                 ttk.Label(form, text="Les périphériques se choisissent aussi dans Enregistrer une réunion.\n"
-                          "Transcription après l’arrêt, en local. Dictée suspendue pendant la réunion et son traitement.",
+                          "Transcription locale pendant la réunion, par lots de 10 secondes. "
+                          "Langue détectée automatiquement, sans traduction. Dictée suspendue pendant la réunion et son traitement.",
                           wraplength=650).grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=20)
             if title == "Modèles":
                 from wisper.model_assets import cohere_dir, validate_model
@@ -101,7 +105,8 @@ class SettingsWindow:
                     messagebox.showerror("Clé API", str(exc), parent=self.win)
                 ttk.Label(form, text="Clé API (protégée par Windows)").grid(row=row, column=0, sticky="w", pady=12)
                 ttk.Entry(form, textvariable=self.api_key, show="•").grid(row=row, column=1, sticky="ew")
-                ttk.Label(form, text="Le bouton Générer présente le texte et la destination avant envoi. "
+                ttk.Label(form, text="Le CR est rédigé automatiquement dans la langue dominante de la transcription.\n"
+                          "Le bouton Générer présente le texte et la destination avant envoi. "
                           "Une API locale peut fonctionner sans clé. Les données vocales restent sur le PC.\n"
                           "Le réseau utilise les paramètres de proxy Windows / les variables HTTP_PROXY et HTTPS_PROXY.",
                           wraplength=650).grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=18)

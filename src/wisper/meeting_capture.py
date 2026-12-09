@@ -23,7 +23,7 @@ def devices() -> tuple[list[dict], list[dict]]:
 
 
 class TrackWriter:
-    def __init__(self, folder: Path, track: dict, save, seconds: float = 60):
+    def __init__(self, folder: Path, track: dict, save, seconds: float = 10):
         self.folder, self.track, self.save = folder, track, save
         self.limit = int(seconds * track["rate"])
         self.wav = self.file = None
@@ -38,7 +38,7 @@ class TrackWriter:
         while pcm:
             if self.wav is None:
                 name = f'{self.track["source"]}-{len(self.track["chunks"]):05d}.wav'
-                self.chunk = {"file": name, "start": max(0, start), "frames": 0, "duration": 0}
+                self.chunk = {"file": name, "start": max(0, start), "frames": 0, "duration": 0, "closed": False}
                 self.track["chunks"].append(self.chunk)
                 self.file = (self.folder / name).open("wb")
                 self.wav = wave.open(self.file, "wb")
@@ -58,6 +58,7 @@ class TrackWriter:
         if self.wav:
             self.wav.close()
             self.file.close()
+            self.chunk["closed"] = True
             self.wav = self.file = None
             self.chunk = None
             self.save()
@@ -86,7 +87,11 @@ class MeetingRecorder:
         if self.folder:
             if self._data is None:
                 return
-            write_json(self.folder / "meeting.json", self._data)
+            if self._data["state"] == "recording":
+                self._data["duration"] = max(0, time.perf_counter() - self.started)
+            # Capture and inference each own a document: neither can overwrite the other's checkpoints.
+            write_json(self.folder / "capture.json", {"version": 1, **{
+                key: self._data[key] for key in ("state", "duration", "tracks", "warnings")}})
 
     def start(self) -> None:
         import pyaudiowpatch as pa

@@ -20,6 +20,7 @@ dependencies = [
 meetings = [
     "PyAudioWPatch==0.2.12.9; sys_platform == 'win32'",
     "scipy>=1.15",
+    "av>=16",  # Streaming decoding of existing Teams audio/video recordings.
 ]
 cohere = [
     "torch>=2.6",

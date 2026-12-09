@@ -5,8 +5,9 @@
 Parakeet stays the default engine. Nano is an opt-in engine for live push-to-talk
 dictation, retaining the existing overlay, text injection, Notes, App Launcher and
 pause/resume workflow; Parakeet remains the local fallback. Transcribe 2.0 can be
-selected too, but it is slow on CPU. Transcribe 2.0 is also used by the separate
+selected too, but it is slow on CPU. Both variants support the separate
 [meeting recording and minutes workflow](meetings.md).
+That workflow uses Transcribe 2.0 by default and processes 10-second batches during capture.
 
 ## Local setup
 
@@ -76,7 +77,7 @@ cohere_model: nano
 cohere_model_dir: ""
 device: cpu
 num_threads: 4
-language: fr
+language: auto
 transcript_mode: clean
 partial_interval_sec: 2.0
 live_preview: true
@@ -104,12 +105,23 @@ Committed audio frames are released before the next preview, rather than retaine
 until key release. Only unprocessed audio stays buffered. With
 `realtime_typing: false`, the full recording is needed for the final decode.
 
-For short dictation, explicit `fr` avoids the model's documented language-detection
-weakness on clips shorter than four seconds. `language: auto` and
-`transcript_mode: verbatim` remain available. Clean mode removes disfluencies;
-it is model behavior, not a separate LLM cleanup request.
+Dictation and meetings automatically detect the spoken language and transcribe it
+without translation. The settings window has no language selector; legacy forced
+`language` and `meeting_language` settings migrate to `auto` on load. Detection can
+be less reliable on clips shorter than four seconds. `transcript_mode: verbatim`
+remains available. Clean mode removes disfluencies; it is model behavior, not a
+separate LLM cleanup request. Meeting minutes use the dominant transcript language;
+**Traduire le CR…** creates a separate translation of the finished document on request.
 
 ## Reproducible measurements
+
+Automatic-language smoke check (2026-12-09): **Nano / clean** and **Transcribe 2.0 /
+verbatim**, both configured with `language: auto`, correctly retained English and
+French on two local synthetic clips (10.26 s and 11.15 s). The transcripts matched
+the complete spoken sentences without translation. Clips used Windows Zira and
+Hortense voices; Python network connections were disabled. This checks actual
+model inference, not a mocked response, but does not qualify a physical microphone,
+very short speech, mixed-language meetings or the minutes/translation API.
 
 Install the `dev` extra and use the same WAV for each model:
 

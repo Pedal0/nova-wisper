@@ -28,6 +28,7 @@ def _check_models() -> bool:
         if cfg.backend == "cohere":
             from transformers import CohereAsrV2ForConditionalGeneration, CohereAsrV2Processor
         import pyaudiowpatch
+        import av
     except (OSError, ImportError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {exc}")
         return False

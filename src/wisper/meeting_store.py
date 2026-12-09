@@ -52,9 +52,25 @@ def read_json(path: Path) -> dict:
 
 def read_meeting(path: Path) -> dict:
     data = read_json(path)
+    capture_path = path.with_name("capture.json")
+    if capture_path.exists():
+        capture = read_json(capture_path)
+        try:
+            if capture["state"] not in ("recording", "recorded", "interrupted") or not isinstance(capture["warnings"], list):
+                raise ValueError("capture")
+            data.update(tracks=capture["tracks"], duration=capture["duration"], capture_state=capture["state"])
+            data["warnings"] = list(dict.fromkeys(data["warnings"] + capture["warnings"]))
+            if capture["state"] == "recording":
+                data["state"] = "recording"
+            elif data["state"] == "recording":
+                data["state"] = capture["state"]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"Document de capture invalide : {capture_path}") from exc
     def number(value):
         return type(value) in (int, float) and math.isfinite(value) and value >= 0
     try:
+        if not number(data.get("duration", 0)):
+            raise ValueError("duration")
         for name, kind in (("title", str), ("state", str), ("created_at", str), ("tracks", list),
                            ("segments", list), ("speakers", dict), ("warnings", list)):
             if not isinstance(data[name], kind):
@@ -141,6 +157,7 @@ def recover_meeting(folder: Path) -> dict:
                     available = min(wav.getnframes(), max(0, local_audio(folder, chunk["file"]).stat().st_size - 44) // (2 * wav.getnchannels()))
                     chunk["frames"] = available
                     chunk["duration"] = available / wav.getframerate()
+                    chunk["closed"] = True
                 if available:
                     valid.append(chunk)
             except (OSError, EOFError, wave.Error):
@@ -149,6 +166,10 @@ def recover_meeting(folder: Path) -> dict:
     data["state"] = "interrupted"
     data["warnings"].append("Session interrompue. Les passages enregistrés sont conservés.")
     data["duration"] = max((c["start"] + c["duration"] for t in data["tracks"] for c in t["chunks"]), default=0)
+    if (folder / "capture.json").exists():
+        data["capture_state"] = "interrupted"
+        write_json(folder / "capture.json", {"version": 1, **{
+            key: data[key] for key in ("state", "duration", "tracks", "warnings")}})
     write_json(folder / "meeting.json", data)
     return data
 

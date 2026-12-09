@@ -20,7 +20,7 @@ class Config:
     backend: str = "parakeet"  # Cohere is opt-in: it needs `uv sync --extra cohere`
     cohere_model: str = "nano"
     cohere_model_dir: str = ""  # empty selects the standard path for the variant
-    language: str = "fr"
+    language: str = "auto"
     transcript_mode: str = "clean"
     num_threads: int = 4
     fallback_to_parakeet: bool = True
@@ -37,7 +37,7 @@ class Config:
     meeting_output: str = ""
     meeting_directory: str = ""
     meeting_model: str = "2.0"
-    meeting_language: str = "fr"
+    meeting_language: str = "auto"
     summary_base_url: str = ""
     summary_model: str = ""
     summary_timeout: float = 120.0
@@ -99,6 +99,9 @@ def load_config(path: str | Path) -> Config:
         raise ValueError("config.yaml must contain a mapping of settings")
     known = set(Config.__dataclass_fields__)
     filtered = {k: v for k, v in data.items() if k in known}
+    # Migrate previously forced languages: normal dictation/meetings now detect speech automatically.
+    filtered.pop("language", None)
+    filtered.pop("meeting_language", None)
     return Config(**filtered)
 
 

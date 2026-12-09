@@ -13,7 +13,7 @@ from wisper.html_clipboard import cf_html
 from wisper.meeting_capture import MeetingRecorder, TrackWriter
 from wisper.meeting_models import EMBEDDING_MODEL
 from wisper.meeting_store import (VoiceProfiles, create_meeting, delete_meeting, edit_segment, enrollment_vectors,
-                                 local_audio, match_voice, meetings, read_json, recover_meeting, write_json)
+                                 local_audio, match_voice, meetings, read_json, read_meeting, recover_meeting, write_json)
 from wisper.meeting_summary import generate_minutes, minutes_html, minutes_text, request_parts, validate_minutes
 from wisper.meeting_worker import audio_window, collapse_overlaps, echo_pair, read_audio, run_meeting, speaker_for, trim_context
 
@@ -382,11 +382,11 @@ def test_capture_native_channels_silent_loopback_and_idempotent_stop(tmp_path, m
     recorder = MeetingRecorder(folder)
     recorder.start()
     recorder.stop()
-    before = (folder / "meeting.json").read_bytes()
+    before = (folder / "capture.json").read_bytes()
     recorder.stop()
-    assert (folder / "meeting.json").read_bytes() == before
+    assert (folder / "capture.json").read_bytes() == before
     assert [args["channels"] for args in opened] == [4, 2]
-    data = read_json(folder / "meeting.json")
+    data = read_meeting(folder / "meeting.json")
     assert data["state"] == "recorded" and data["tracks"][0]["chunks"][0]["frames"] == 1000
     assert not data["tracks"][1]["chunks"] and data["warnings"]
 
@@ -418,10 +418,11 @@ def test_shutdown_waits_for_recording_start_and_finalizes_it():
 
 def test_http_minutes_and_errors_without_forwarding_redirects(monkeypatch):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from wisper.meeting_summary import _request
+    from wisper.meeting_summary import FRENCH_LABELS, _request
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     received = []
+    localized = {**minutes(), "language": "fr", "labels": FRENCH_LABELS}
     class Handler(BaseHTTPRequestHandler):
         code = 200
         def do_POST(self):
@@ -430,7 +431,7 @@ def test_http_minutes_and_errors_without_forwarding_redirects(monkeypatch):
             if self.code == 302:
                 self.send_header("Location", "/redirected")
             self.end_headers()
-            self.wfile.write(json.dumps({"choices": [{"message": {"content": json.dumps(minutes())}}]}).encode())
+            self.wfile.write(json.dumps({"choices": [{"message": {"content": json.dumps(localized)}}]}).encode())
         def log_message(self, *args):
             pass
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -438,7 +439,7 @@ def test_http_minutes_and_errors_without_forwarding_redirects(monkeypatch):
     thread.start()
     cfg = Config(summary_base_url=f"http://127.0.0.1:{server.server_port}/v1", summary_model="fixture")
     try:
-        assert _request(cfg, "test-only", "reviewed text") == minutes()
+        assert _request(cfg, "test-only", "reviewed text") == localized
         assert received[0]["messages"][1]["content"] == "reviewed text"
         for code in (401, 302):
             Handler.code = code

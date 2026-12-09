@@ -25,8 +25,8 @@
 
   <rect width="1600" height="1630" fill="#f6f8fa"/>
   <text x="48" y="66" class="title">Nova — architecture de l’application</text>
-  <text x="48" y="100" class="subtitle">Windows · Python / Tk · audio et inférence locale · branche feat/meeting-transcription</text>
-  <text x="1552" y="66" text-anchor="end" class="small">08 décembre 2026</text>
+  <text x="48" y="100" class="subtitle">Windows · Python / Tk · audio et inférence locale · traitement des réunions en continu</text>
+  <text x="1552" y="66" text-anchor="end" class="small">09 décembre 2026</text>
   <path d="M48 130 H1552" class="rule"/>
 
   <!-- Entrées natives -->
@@ -66,7 +66,7 @@
   <rect x="424" y="540" width="342" height="146" rx="8" class="panel"/>
   <text x="444" y="571" class="heading">Gestion des réunions</text>
   <text x="444" y="600" class="body">Deux pistes · files bornées</text>
-  <text x="444" y="626" class="body">Rotation WAV toutes les 60 s</text>
+  <text x="444" y="626" class="body">Rotation WAV toutes les 10 s</text>
   <text x="444" y="652" class="code">meetings · meeting_capture</text>
   <text x="444" y="674" class="code">meeting_store</text>
 
@@ -82,7 +82,7 @@
   <text x="444" y="739" class="heading">Relecture et compte rendu</text>
   <text x="444" y="768" class="body">Locuteurs · corrections · profils</text>
   <text x="444" y="794" class="body">Consentement → requête texte</text>
-  <text x="444" y="820" class="body">Minutes éditables → HTML</text>
+  <text x="444" y="820" class="body">CR par tranches de 2 min → HTML</text>
   <text x="444" y="848" class="code">meeting_summary · html_clipboard</text>
   <text x="444" y="870" class="code">secrets · windows_ui</text>
 
@@ -101,13 +101,13 @@
 
   <rect x="904" y="598" width="648" height="310" rx="12" class="worker"/>
   <text x="930" y="635" class="section">Processus enfant — traitement de réunion</text>
-  <text x="930" y="665" class="code">meeting_worker.py · lancé après l’arrêt de la capture</text>
+  <text x="930" y="665" class="code">meeting_worker.py · actif pendant la capture</text>
   <text x="930" y="701" class="body">1. WAV → plages audio utiles → mono 16 kHz</text>
   <text x="930" y="735" class="body">2. Diarisation pyannote INT8 → tours de parole</text>
   <text x="930" y="769" class="body">3. Embeddings ERes2Net → rapprochement des voix</text>
   <text x="930" y="803" class="body">4. ASR Transcribe 2.0 / Nano → segments horodatés</text>
   <text x="930" y="844" class="small">Checkpoints JSON · annulation/reprise · repli sans diarisation</text>
-  <text x="930" y="876" class="small">Le worker se termine à la fin ; aucun poids chargé dans Tk.</text>
+  <text x="930" y="876" class="small">Modèles conservés entre les lots ; arrêt après le dernier lot.</text>
   <path d="M790 678 H904" class="flow"/>
   <text x="846" y="646" text-anchor="middle" class="small">Dossier +</text>
   <text x="846" y="668" text-anchor="middle" class="small">configuration</text>
@@ -130,7 +130,7 @@
   <text x="68" y="1127" class="small">Préservés lors de l’installation</text>
   <rect x="424" y="1002" width="462" height="152" rx="10" class="local"/>
   <text x="444" y="1034" class="heading">Réunions · %LOCALAPPDATA%\Nova</text>
-  <text x="444" y="1065" class="body">meeting.json + WAV · profils vocaux JSON</text>
+  <text x="444" y="1065" class="body">capture / meeting / minutes-cache.json + WAV</text>
   <text x="444" y="1093" class="body">Clé de résumé chiffrée par Windows DPAPI</text>
   <text x="444" y="1127" class="small">NOVA_DATA_DIR ; dossier des réunions configurable</text>
   <rect x="908" y="1002" width="304" height="152" rx="10" class="local"/>

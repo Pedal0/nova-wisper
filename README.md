@@ -14,9 +14,14 @@
 Nova dictates locally with **Parakeet-TDT 0.6B v3 INT8** by default. **Cohere Transcribe 2 Nano** (better French punctuation, heavier) and **Transcribe 2 (2B)** are optional, picked from the tray **Model** menu. Parakeet is the local fallback if Cohere cannot load. It integrates into Windows as a system tray app with a glass pill HUD that animates when you speak.
 
 The meeting workflow records
-the microphone and Windows playback separately, then uses local Transcribe 2.0
-and speaker models. A configurable text API can generate reviewed, editable
-meeting minutes for Outlook. See [meeting setup and usage](docs/meetings.md).
+the microphone and Windows playback separately and transcribes completed 10-second
+batches during recording, using local Transcribe 2.0 and speaker models. A configurable
+text API can prepare reviewed meeting minutes during the meeting, reusing completed
+sections at the end. Existing Teams transcripts (VTT/DOCX), TXT/SRT files and long
+audio/video recordings can also be imported from the meeting window to prepare
+minutes. Dictation and transcripts automatically retain the spoken language; minutes
+use the transcript’s dominant language. Once the minutes are finished, **Traduire le CR…**
+creates a separate translation on request. See [meeting setup and usage](docs/meetings.md).
 
 See [Cohere setup, CPU settings and measurements](docs/cohere.md). The transcription engines never send audio to an API. The optional App Launcher still uses its separately configured LLM, as documented below.
 
@@ -80,7 +85,7 @@ pip install uv
 uv sync --extra cohere --extra meetings --extra dev
 ```
 
-> `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra meetings` adds WASAPI recording. `--extra dev` adds build/test/benchmark tools. For Parakeet dictation alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml`.
+> `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra meetings` adds WASAPI recording and PyAV for local audio/video import. `--extra dev` adds build/test/benchmark tools. For Parakeet dictation alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml`.
 
 ### 3. Download the model
 
@@ -256,7 +261,7 @@ partial_interval_sec: 0.7   # delay between previews (seconds)
 backend: "parakeet"         # parakeet | cohere (also set by the tray Model menu)
 cohere_model: "nano"        # nano | "2.0"
 cohere_model_dir: ""        # empty selects the variant's default folder
-language: "fr"              # Cohere language, or auto
+language: "auto"            # detected from speech; no language selection needed
 transcript_mode: "clean"    # clean | verbatim
 num_threads: 4
 fallback_to_parakeet: true
@@ -271,6 +276,10 @@ log_level: "INFO"           # "DEBUG" | "INFO" | "WARNING"
 **CUDA support:** Cohere requires CUDA-enabled PyTorch; Parakeet requires CUDA-enabled sherpa-onnx. Select `device: "cpu"` on an Intel-only laptop. GPU execution has not been verified on the reference machine.
 
 The model runs in a separate `Nova.exe` process (its log is `nova-engine.log`); Pause and model switches end that process. Old configs without `backend` keep using Parakeet. With Cohere selected, a load failure falls back to Parakeet only if `fallback_to_parakeet: true` and its model is installed; the log and overlay identify the fallback. Set it to `false` when benchmarking Cohere.
+
+Legacy `language` and `meeting_language` values are migrated to `auto` when loading
+the configuration. Settings offers no language selector for dictation, transcription
+or initial minutes. Only an explicitly requested translation asks for a target language.
 
 ---
 

@@ -1,7 +1,8 @@
-"""Offline, resumable speaker turns and ASR. Runs in a disposable process."""
+"""Incremental, resumable speaker turns and ASR in a disposable process."""
 from __future__ import annotations
 
 from dataclasses import replace
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 import uuid
 import wave
@@ -122,13 +123,84 @@ def echo_pair(a: dict, b: dict, first: np.ndarray, second: np.ndarray) -> bool:
     return float(np.max(np.abs(scores[max(0, middle - 2000):middle + 2001]))) / norm >= .7
 
 
-def run_meeting(folder: Path, root: Path, config, cancel) -> None:
+def diarize_chunk(folder, data, chunk, track, diarizer, extractor, profiles):
+    origin = max(0, chunk["start"] - .6)
+    finish = chunk["start"] + chunk["duration"]
+    samples = audio_window(folder, track, origin, finish + .3)
+    turns = []
+    if samples.size >= 8000 and np.max(np.abs(samples), initial=0) >= .0001:
+        try:
+            if diarizer is None:
+                raise RuntimeError("Voix indisponibles")
+            # Sherpa 1.13.2 can crash on an incomplete 10 s window following silence.
+            padded = np.pad(samples, (0, (-samples.size) % 160000))
+            turns = diarizer.process(padded).sort_by_start_time()
+        except Exception:
+            warning = "Certains passages sont transcrits sans attribution vocale (diarisation indisponible)."
+            if warning not in data["warnings"]:
+                data["warnings"].append(warning)
+            turns = [SimpleNamespace(start=0, end=len(samples) / 16000, speaker=-1)]
+    assigned, vectors = {}, {}
+    for turn in sorted(turns, key=lambda t: t.end - t.start, reverse=True):
+        overlap = any(t.speaker != turn.speaker and t.start < turn.end and t.end > turn.start for t in turns)
+        audio = samples[max(0, int(turn.start * 16000)):int(turn.end * 16000)]
+        if extractor is None or overlap or turn.speaker < 0 or audio.size < 1.5 * 16000:
+            continue
+        try:
+            stream = extractor.create_stream()
+            stream.accept_waveform(16000, audio)
+            stream.input_finished()
+            if extractor.is_ready(stream):
+                vector = normalized(extractor.compute(stream)).tolist()
+                vectors[(turn.start, turn.end)] = vector
+                assigned[(turn.start, turn.end)] = speaker_for(vector, data["speakers"], profiles)
+        except Exception:
+            continue
+    for turn in collapse_overlaps(turns):
+        start, end = max(chunk["start"], origin + turn.start), min(finish, origin + turn.end)
+        if end <= start:
+            continue
+        embedding = vectors.get((turn.start, turn.end)) if not turn.overlap else None
+        speaker = assigned.get((turn.start, turn.end), "unknown") if not turn.overlap else "unknown"
+        if speaker == "unknown":
+            data["speakers"].setdefault(speaker, {"name": "Voix à identifier", "embeddings": [], "model": EMBEDDING_MODEL})
+        # ASR windows never span a detected speaker change.
+        for offset in np.arange(start, end, 25):
+            segment_end = min(end, float(offset) + 25)
+            data["segments"].append({"id": uuid.uuid4().hex, "file": chunk["file"], "source": track["source"],
+                "start": float(offset), "end": segment_end,
+                "audio_start": float(offset) - chunk["start"], "audio_end": segment_end - chunk["start"],
+                "asr_start": max(origin + turn.start, float(offset) - .6),
+                "speaker": speaker, "embedding": embedding,
+                "overlap": turn.overlap, "text": "", "done": False})
+    data.setdefault("diarized_chunks", []).append(chunk["file"])
+
+
+def flag_echoes(folder, data, tracks, changed):
+    system = [s for s in data["segments"] if s["source"] == "system" and s["text"]]
+    starts = [s["start"] for s in system]
+    for segment in data["segments"]:
+        if segment["source"] != "microphone" or not segment["text"] or segment.get("include_duplicate"):
+            continue
+        for other in system[bisect_left(starts, segment["start"] - .8):bisect_right(starts, segment["start"] + .8)]:
+            if not ({segment["id"], other["id"]} & changed) or abs(segment["end"] - other["end"]) > .8:
+                continue
+            first = audio_window(folder, tracks["microphone"], segment["start"], segment["end"])
+            second = audio_window(folder, tracks["system"], other["start"], other["end"])
+            if echo_pair(segment, other, first, second):
+                segment["duplicate_of"] = other["id"]
+                break
+
+
+def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) -> None:
     # A crash must not load an unfinished meeting into the command/injection router.
     data = read_meeting(folder / "meeting.json")
+    engine = None
     def save():
         write_json(folder / "meeting.json", data)
     try:
         data["state"] = "processing"
+        data["transcription_state"] = "processing"
         data.pop("error", None)
         data["progress"] = "Préparation des voix"
         save()
@@ -154,124 +226,88 @@ def run_meeting(folder: Path, root: Path, config, cancel) -> None:
         except (OSError, ValueError, KeyError):
             profiles = {}
             data["warnings"].append("Profils vocaux illisibles ; identification limitée à cette réunion.")
-        chunks = sorted([(chunk, track) for track in data["tracks"] for chunk in track["chunks"]],
-                        key=lambda pair: pair[0]["start"])
-        # First diarize all bounded files; release ONNX models before loading the large ASR model.
-        for index, (chunk, track) in enumerate(chunks):
-            source = track["source"]
-            if cancel.is_set():
-                break
-            if chunk["file"] in data.setdefault("diarized_chunks", []):
-                continue
-            data["progress"] = f"Voix : piste {index + 1}/{len(chunks)}"
-            save()
-            origin = max(0, chunk["start"] - .6)
-            finish = chunk["start"] + chunk["duration"]
-            samples = audio_window(folder, track, origin, finish + .3)
-            turns = []
-            if samples.size < 8000 or np.max(np.abs(samples), initial=0) < .0001:
-                pass
-            else:
-                try:
-                    if diarizer is None:
-                        raise RuntimeError("Voix indisponibles")
-                    turns = diarizer.process(samples).sort_by_start_time()
-                except Exception:
-                    warning = "Certains passages sont transcrits sans attribution vocale (diarisation indisponible)."
-                    if warning not in data["warnings"]:
-                        data["warnings"].append(warning)
-                    turns = [SimpleNamespace(start=0, end=len(samples) / 16000, speaker=-1)]
-            # Local cluster labels can merge distinct voices; compare each clean turn independently.
-            assigned = {}
-            vectors = {}
-            for turn in sorted(turns, key=lambda t: t.end - t.start, reverse=True):
-                overlap = any(t.speaker != turn.speaker and t.start < turn.end and t.end > turn.start for t in turns)
-                audio = samples[max(0, int(turn.start * 16000)):int(turn.end * 16000)]
-                if extractor is None or overlap or turn.speaker < 0 or audio.size < 1.5 * 16000:
-                    continue
-                try:
-                    stream = extractor.create_stream()
-                    stream.accept_waveform(16000, audio)
-                    stream.input_finished()
-                    if extractor.is_ready(stream):
-                        vector = normalized(extractor.compute(stream)).tolist()
-                        vectors[(turn.start, turn.end)] = vector
-                        assigned[(turn.start, turn.end)] = speaker_for(vector, data["speakers"], profiles)
-                except Exception:
-                    continue
-            for turn in collapse_overlaps(turns):
-                start, end = max(chunk["start"], origin + turn.start), min(finish, origin + turn.end)
-                if end <= start:
-                    continue
-                overlap = turn.overlap
-                embedding = vectors.get((turn.start, turn.end)) if not overlap else None
-                speaker = assigned.get((turn.start, turn.end), "unknown") if not overlap else "unknown"
-                if speaker == "unknown":
-                    data["speakers"].setdefault(speaker, {"name": "Voix à identifier", "embeddings": [], "model": EMBEDDING_MODEL})
-                # ASR windows never span a detected speaker change. Short acknowledgments are padded later.
-                for offset in np.arange(start, end, 25):
-                    segment_end = min(end, float(offset) + 25)
-                    data["segments"].append({"id": uuid.uuid4().hex, "file": chunk["file"], "source": source,
-                        "start": float(offset), "end": segment_end,
-                        "audio_start": float(offset) - chunk["start"], "audio_end": segment_end - chunk["start"],
-                        "asr_start": max(origin + turn.start, float(offset) - .6),
-                        "speaker": speaker, "embedding": embedding,
-                        "overlap": overlap, "text": "", "done": False})
-            data["diarized_chunks"].append(chunk["file"])
-            save()
-        del diarizer, extractor
-        if cancel.is_set():
-            data["state"] = "cancelled"
-            save()
-            return
         from wisper.transcriber import create_transcriber
         cfg = replace(config, backend="cohere", cohere_model=config.meeting_model, cohere_model_dir="",
                       language=config.meeting_language, transcript_mode="verbatim", fallback_to_parakeet=False)
-        data["progress"] = "Chargement de Transcribe " + config.meeting_model
         save()
-        engine = create_transcriber(cfg, root) if any(not s.get("done") for s in data["segments"]) else None
-        tracks = {t["source"]: t for t in data["tracks"]}
-        previous = {}
-        data["segments"].sort(key=lambda s: (s["start"], s["source"]))
-        for index, segment in enumerate(data["segments"]):
-            if cancel.is_set():
-                break
-            if segment.get("done"):
-                previous[segment["source"]] = segment
+        if live and not cancel.is_set():
+            data["progress"] = "Chargement de Transcribe " + config.meeting_model
+            save()
+            engine = create_transcriber(cfg, root)
+        while not cancel.is_set():
+            data = read_meeting(folder / "meeting.json")
+            recording = live and data.get("capture_state") == "recording"
+            data["state"] = "processing"
+            diarized = set(data.get("diarized_chunks", []))
+            pending = sorted([(c, t) for t in data["tracks"] for c in t["chunks"] if c["file"] not in diarized],
+                             key=lambda pair: pair[0]["start"])
+            # A little committed lookahead keeps words at WAV boundaries intact.
+            available = [(c, t) for c, t in pending if not recording or
+                         (c.get("closed") and data["duration"] >= c["start"] + c["duration"] + .3)]
+            if not available and not any(not s.get("done") for s in data["segments"]):
+                if not recording:
+                    data["segments"].sort(key=lambda s: (s["start"], s["source"]))
+                    unchecked = {s["id"] for s in data["segments"] if s["end"] > data.get("processed_until", 0)}
+                    flag_echoes(folder, data, {t["source"]: t for t in data["tracks"]}, unchecked)
+                    data["processed_until"] = data["duration"]
+                    break
+                if data.get("progress") != "Transcription à jour · en attente du prochain lot":
+                    data["progress"] = "Transcription à jour · en attente du prochain lot"
+                    save()
+                cancel.wait(.5)
                 continue
-            data["progress"] = f"Transcription : passage {index + 1}/{len(data['segments'])}"
-            save()
-            audio = audio_window(folder, tracks[segment["source"]], segment.get("asr_start", segment["start"]), segment["end"])
-            if audio.size < 8000:
-                audio = np.pad(audio, (0, 8000 - audio.size))
-            segment["text"] = engine.transcribe(audio)
-            prior = previous.get(segment["source"])
-            if prior and prior["speaker"] == segment["speaker"] and segment.get("asr_start", segment["start"]) < prior["end"]:
-                segment["text"] = trim_context(prior["text"], segment["text"])
-            segment["done"] = True
-            previous[segment["source"]] = segment
-            save()
-        if engine:
-            engine.unload()
-        # A probable loudspeaker echo stays visible and can be included again during review.
-        if not cancel.is_set():
-            system = [s for s in data["segments"] if s["source"] == "system" and s["text"]]
+            for chunk, track in available[:2]:
+                if cancel.is_set():
+                    break
+                data["progress"] = f"Identification des voix : {chunk['start']:.0f}–{chunk['start'] + chunk['duration']:.0f} s"
+                save()
+                diarize_chunk(folder, data, chunk, track, diarizer, extractor, profiles)
+                save()
+            tracks = {t["source"]: t for t in data["tracks"]}
+            previous = {}
+            changed = {s["id"] for s in data["segments"] if s.get("done") and s["end"] > data.get("processed_until", 0)}
+            data["segments"].sort(key=lambda s: (s["start"], s["source"]))
             for segment in data["segments"]:
-                if segment["source"] != "microphone" or not segment["text"] or segment.get("include_duplicate"):
+                if cancel.is_set():
+                    break
+                if segment.get("done"):
+                    previous[segment["source"]] = segment
                     continue
-                for other in system:
-                    if abs(segment["start"] - other["start"]) > .8 or abs(segment["end"] - other["end"]) > .8:
-                        continue
-                    first = audio_window(folder, tracks["microphone"], segment["start"], segment["end"])
-                    second = audio_window(folder, tracks["system"], other["start"], other["end"])
-                    if echo_pair(segment, other, first, second):
-                        segment["duplicate_of"] = other["id"]
+                if engine is None:
+                    data["progress"] = "Chargement de Transcribe " + config.meeting_model
+                    save()
+                    engine = create_transcriber(cfg, root)
+                    if cancel.is_set():
                         break
+                data["progress"] = f"Transcription : {segment['start']:.0f}–{segment['end']:.0f} s"
+                save()
+                audio = audio_window(folder, tracks[segment["source"]], segment.get("asr_start", segment["start"]), segment["end"])
+                if audio.size < 8000:
+                    audio = np.pad(audio, (0, 8000 - audio.size))
+                segment["text"] = engine.transcribe(audio)
+                prior = previous.get(segment["source"])
+                if prior and prior["speaker"] == segment["speaker"] and segment.get("asr_start", segment["start"]) < prior["end"]:
+                    segment["text"] = trim_context(prior["text"], segment["text"])
+                segment["done"] = True
+                changed.add(segment["id"])
+                previous[segment["source"]] = segment
+                save()
+            if not cancel.is_set():
+                flag_echoes(folder, data, tracks, changed)
+                remaining = [c["start"] for c, _ in pending if c["file"] not in data.get("diarized_chunks", [])]
+                data["processed_until"] = min(remaining, default=data["duration"])
+                data["summary_stale"] = True
+                save()
         data["state"] = "cancelled" if cancel.is_set() else "ready"
+        data["transcription_state"] = data["state"]
         data["progress"] = "Transcription prête" if data["state"] == "ready" else "Traitement interrompu, reprise possible"
         data["summary_stale"] = True
         save()
     except Exception as exc:
         data["state"] = "error"
+        data["transcription_state"] = "error"
         data["error"] = str(exc)
         save()
+    finally:
+        if engine:
+            engine.unload()

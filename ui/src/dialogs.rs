@@ -145,8 +145,10 @@ fn edit(s: &Meetings, d: &Dialog) -> El {
         .child(input(&s.draft.new_speaker, |s| &mut s.draft.new_speaker)
             .placeholder("Nouvel intervenant (laisser vide pour garder le choix ci-dessus)".to_string(), theme::muted()))
         .child(label("Texte du passage"))
-        .child(text_input(&s.draft.text, theme::body()).on_edit(|s: &mut Meetings| &mut s.draft.text)
-            .w_full().h(120.0).padding(10.0).radius(theme::R_CONTROL).fill(theme::ground()).color(theme::ink()));
+        .child(col().w_full().padding(10.0).radius(theme::R_CONTROL).fill(theme::ground())
+            .child(text_input(&s.draft.text, theme::body()).on_edit(|s: &mut Meetings| &mut s.draft.text)
+                .return_inserts_newline(true).w_full().color(theme::ink()))
+            .scroll(ScrollSpec { stick_bottom: false }).h(120.0));
     if d.duplicate {
         c = c.child(toggle("Inclure ce passage dans le compte rendu (écho probable)", s.draft.include, |s| s.draft.include = !s.draft.include));
     }

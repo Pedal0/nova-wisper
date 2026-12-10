@@ -6,7 +6,10 @@ Run with:  uv run pytest tests/test_extract_commands.py -v
 """
 from __future__ import annotations
 
-from wisper.launcher import _extract_commands
+import io
+import json
+
+from wisper.launcher import _call_llm, _extract_commands
 
 DISCORD_OPEN  = {"app_name": "Discord", "action": "open"}
 DISCORD_CLOSE = {"app_name": "Discord", "action": "close"}
@@ -29,6 +32,14 @@ class TestSingleCommand:
     def test_prose_prefix(self):
         src = 'Sure! [{"app_name": "Discord", "action": "open"}]'
         assert _extract_commands(src) == [DISCORD_OPEN]
+
+    def test_prose_apostrophe_and_single_quotes(self):
+        src = "Here's the result: {'app_name': 'Discord', 'action': 'open'}"
+        assert _extract_commands(src) == [DISCORD_OPEN]
+
+    def test_single_quoted_markdown_fence(self):
+        src = "```\n{'app_name': 'Discord', 'action': 'close'}\n```"
+        assert _extract_commands(src) == [DISCORD_CLOSE]
 
 
 class TestMultipleCommands:
@@ -71,3 +82,15 @@ class TestFailureCases:
 
     def test_missing_app_name_key(self):
         assert _extract_commands('[{"action": "open"}]') == []
+
+    def test_malformed_json(self):
+        assert _extract_commands('{"app_name": "Discord", "action":}') == []
+
+
+def test_llm_ignores_reasoning_with_wrong_command(monkeypatch):
+    content = ('<think>{"app_name": "Discord", "action": "open"}</think>\n'
+               '{"app_name": "Discord", "action": "close"}')
+    reply = {"choices": [{"message": {"content": content}}]}
+    monkeypatch.setattr("wisper.launcher.urllib.request.urlopen",
+                        lambda request, timeout: io.BytesIO(json.dumps(reply).encode()))
+    assert _call_llm("nova ferme Discord", ["Discord"], {"base_url": "https://example.test/v1"}) == [DISCORD_CLOSE]

@@ -13,6 +13,9 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from tkinter import messagebox
+
+from wisper.meeting_store import write_json
 
 logger = logging.getLogger(__name__)
 
@@ -244,8 +247,10 @@ class AppLauncher:
         schedule_ui: Callable[[Callable[[], None]], None],
         overlay,           # OverlayHUD — used for flash() feedback messages
         data_path: Path,
+        publish: Callable[[dict], None] | None = None,
     ) -> None:
         self._schedule = schedule_ui
+        self._publish = publish  # the Rune UI draws the window: send it the state instead of building tk
         self._overlay = overlay
         self._path = data_path
         self._data = self._load()
@@ -275,14 +280,17 @@ class AppLauncher:
             logger.exception("Could not load launcher data from %s", self._path)
         return {"llm": dict(_DEFAULT_LLM), "apps": []}
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         try:
-            self._path.write_text(
-                json.dumps(self._data, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except Exception:
+            write_json(self._path, self._data)
+            return True
+        except OSError as exc:
             logger.exception("Could not save launcher data to %s", self._path)
+            if self._publish:
+                self._show("Modifications non enregistrées : " + str(exc), False)
+            else:
+                messagebox.showerror("App Launcher", "Modifications non enregistrées.\n" + str(exc), parent=self._win)
+            return False
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -296,14 +304,14 @@ class AppLauncher:
         if not self._llm.get("api_key"):
             self._schedule(
                 lambda: self._open_window(
-                    status="API key not configured.", ok=False
+                    status="Clé API non configurée.", ok=False
                 )
             )
             return
         if not self._apps:
             self._schedule(
                 lambda: self._open_window(
-                    status="No apps registered yet. Add some first.", ok=False
+                    status="Aucune application enregistrée. Ajoutes-en une d’abord.", ok=False
                 )
             )
             return
@@ -312,6 +320,52 @@ class AppLauncher:
     def open_window(self) -> None:
         """Thread-safe: open the settings popup."""
         self._schedule(lambda: self._open_window())
+
+    def public_state(self, open_: bool, status: str = "", ok: bool = True) -> dict:
+        """What the Rune Applications window receives: never the API key itself."""
+        llm = self._llm
+        return {
+            "items": [{"name": a.get("name", ""), "path": a.get("path", ""), "exe": a.get("exe")} for a in self._apps],
+            "llm": {"base_url": llm.get("base_url", ""), "model": llm.get("model", ""), "has_key": bool(llm.get("api_key"))},
+            "open": open_,
+            "status": {"text": status, "ok": ok} if status else None,
+        }
+
+    def add_app(self, name: str, path: str, exe: str | None) -> bool:
+        """From the Rune window; False (and nothing saved) when the name is already taken."""
+        name, path = name.strip(), path.strip()
+        if not name or not path:
+            self._show("Nom et chemin requis.", False)
+            return False
+        if any(a.get("name", "").lower() == name.lower() for a in self._apps):
+            self._show(f"« {name} » existe déjà.", False)
+            return False
+        entry: dict = {"name": name, "path": path}
+        if exe:
+            entry["exe"] = exe
+        self._apps.append(entry)
+        if not self._save():
+            self._apps.pop()
+            return False
+        self._show(f"« {name} » ajoutée.", True)
+        return True
+
+    def remove_app(self, name: str) -> None:
+        self._data["apps"] = [a for a in self._apps if a.get("name") != name]
+        if self._save():
+            self._show(f"« {name} » retirée.", True)
+
+    def save_llm(self, base_url: str, model: str, api_key: str | None) -> None:
+        """From the Rune window; `api_key=None` keeps the stored key."""
+        self._llm["base_url"], self._llm["model"] = base_url.strip(), model.strip()
+        if api_key is not None:
+            self._llm["api_key"] = api_key.strip()
+        if self._save():
+            self._show("Réglages enregistrés.", True)
+
+    def _show(self, status: str, ok: bool) -> None:
+        if self._publish:
+            self._publish(self.public_state(False, status, ok))
 
     # ── LLM + action (background thread) ─────────────────────────────────────
 
@@ -342,16 +396,16 @@ class AppLauncher:
         except urllib.error.URLError as exc:
             logger.error("LLM connection error: %s", exc)
             self._overlay.flash(
-                f"LLM error: {getattr(exc, 'reason', exc)}", duration_ms=3500
+                f"Erreur LLM : {getattr(exc, 'reason', exc)}", duration_ms=3500
             )
             return
         except Exception as exc:
             logger.exception("Unexpected LLM error")
-            self._overlay.flash(f"Error: {exc}", duration_ms=3500)
+            self._overlay.flash(f"Erreur : {exc}", duration_ms=3500)
             return
 
         if not commands:
-            self._overlay.flash("Could not parse LLM response.", duration_ms=3000)
+            self._overlay.flash("Réponse du LLM illisible.", duration_ms=3000)
             return
 
         feedback: list[str] = []
@@ -370,7 +424,7 @@ class AppLauncher:
                 not_found.append(app_name)
                 continue
 
-            verb = "Launching" if action == "open" else "Closing"
+            verb = "Lancement de" if action == "open" else "Fermeture de"
             logger.info("%s %s (path: %s)", verb, app["name"], app["path"])
             feedback.append(f"{verb} {app['name']}")
 
@@ -393,18 +447,21 @@ class AppLauncher:
                     logger.warning("LLM returned an unknown action: %r", action)
             except Exception as exc:
                 logger.exception("Failed to %s %s", action, app["name"])
-                feedback.append(f"Failed: {exc}")
+                feedback.append(f"Échec : {exc}")
 
         # Show one combined overlay message for all commands
         if not_found:
-            feedback.append(f"Not found: {', '.join(not_found)}")
+            feedback.append(f"Introuvable : {', '.join(not_found)}")
         if feedback:
             duration = 2000 + len(feedback) * 500
-            self._overlay.flash(", ".join(feedback) + "...", duration_ms=duration)
+            self._overlay.flash(", ".join(feedback) + "…", duration_ms=duration)
 
     # ── UI (all methods MUST run on the tk main thread) ───────────────────────
 
     def _open_window(self, status: str = "", ok: bool = True) -> None:
+        if self._publish:
+            self._publish(self.public_state(True, status, ok))
+            return
         if self._win is None or not self._win.winfo_exists():
             self._build_window()
         else:
@@ -497,9 +554,12 @@ class AppLauncher:
             entries[key] = entry
 
         def _save_llm() -> None:
+            previous = self._llm.copy()
             for key, entry in entries.items():
                 self._llm[key] = entry.get().strip()
-            self._save()
+            if not self._save():
+                self._data["llm"] = previous
+                return
             if self._status_var:
                 if self._status_label:
                     self._status_label.config(fg=_SAVE_FG)
@@ -664,7 +724,9 @@ class AppLauncher:
             if exe:
                 entry["exe"] = exe
             self._apps.append(entry)
-            self._save()
+            if not self._save():
+                self._apps.remove(entry)
+                return
             name_var.set("")
             path_var.set("")
             exe_var.set("")
@@ -739,8 +801,11 @@ class AppLauncher:
             )
 
     def _remove_app(self, name: str) -> None:
+        previous = self._apps
         self._data["apps"] = [a for a in self._apps if a["name"] != name]
-        self._save()
+        if not self._save():
+            self._data["apps"] = previous
+            return
         self._refresh_app_list()
         if self._status_var and self._status_label:
             self._status_label.config(fg=_STAMP_FG)

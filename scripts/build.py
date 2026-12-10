@@ -1,8 +1,8 @@
 """Build Nova: verify model, compile exe, assemble dist/.
 
 Usage:
-  uv run --extra cohere --extra dev python scripts/build.py
-  uv run --extra cohere --extra dev python scripts/build.py --debug
+  uv run --extra cohere --extra meetings --extra dev python scripts/build.py
+  uv run --extra cohere --extra meetings --extra dev python scripts/build.py --debug
 """
 import shutil
 import subprocess
@@ -27,6 +27,8 @@ def _check_models() -> bool:
         validate_model(cfg.selected_model_dir(ROOT), cfg.backend, cfg.cohere_model)
         if cfg.backend == "cohere":
             from transformers import CohereAsrV2ForConditionalGeneration, CohereAsrV2Processor
+        import pyaudiowpatch
+        import av
     except (OSError, ImportError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {exc}")
         return False
@@ -34,6 +36,12 @@ def _check_models() -> bool:
 
 
 def _compile(debug: bool) -> bool:
+    import psutil
+    executable = DIST / ("NovaDebug" if debug else "Nova") / ("NovaDebug.exe" if debug else "Nova.exe")
+    for process in psutil.process_iter(["exe"]):
+        if process.info["exe"] and Path(process.info["exe"]).resolve() == executable.resolve():
+            print("ERROR: Quit Nova before replacing its package.")
+            return False
     # Debug builds use NovaDebug.spec (console=True); release use Nova.spec (console=False).
     # PyInstaller does not accept --console/--name alongside a .spec file.
     spec = ROOT / ("NovaDebug.spec" if debug else "Nova.spec")
@@ -53,6 +61,19 @@ def _compile(debug: bool) -> bool:
         # Old DLLs and package metadata must not survive a runtime upgrade.
         shutil.rmtree(internal)
     shutil.copytree(ROOT / "build" / "package" / name, DIST / name, dirs_exist_ok=True)
+    return True
+
+
+def _build_ui(debug: bool) -> bool:
+    """nova-ui.exe (pill, tray, windows, in Rune) goes beside Nova.exe; ui/rust-toolchain.toml picks the compiler."""
+    if shutil.which("cargo") is None:
+        print("ERROR: cargo not found. Install Rust (https://rustup.rs) to build the Rune UI.")
+        return False
+    print("Compiling the Rune UI (cargo build --release)...")
+    if subprocess.run(["cargo", "build", "--release", "--locked"], cwd=ROOT / "ui").returncode != 0:
+        print("ERROR: cargo build failed.")
+        return False
+    shutil.copy2(ROOT / "ui" / "target" / "release" / "nova-ui.exe", DIST / ("NovaDebug" if debug else "Nova") / "nova-ui.exe")
     return True
 
 
@@ -89,6 +110,8 @@ def _copy_config(debug: bool) -> None:
         # Keep the user's settings (e.g. the model picked in the tray); only add new keys.
         previous = yaml.safe_load(dest.read_text(encoding="utf-8"))
         if isinstance(previous, dict):
+            if "model_dir" in previous and "backend" not in previous:
+                previous["backend"] = "parakeet"
             data.update(previous)
     dest.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     print(f"Config written to {dest}")
@@ -101,7 +124,7 @@ def main() -> int:
     if not _check_models():
         return 1
 
-    if not _compile(debug):
+    if not _compile(debug) or not _build_ui(debug):
         return 1
 
     _copy_models(debug)
@@ -112,6 +135,7 @@ def main() -> int:
     print(f"\nBuild complete!")
     folder = DIST / ("NovaDebug" if debug else "Nova")
     print(f"  Executable : {folder / exe_name}")
+    print(f"  UI         : {folder / 'nova-ui.exe'}")
     print(f"  Models     : {folder / 'models'}")
     print(f"  Config     : {folder / 'config.yaml'}")
     if debug:

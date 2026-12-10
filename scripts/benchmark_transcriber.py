@@ -25,8 +25,10 @@ def main() -> None:
     samples, sr = sf.read(args.audio, dtype="float32", always_2d=True)
     samples = samples.mean(axis=1)
     if sr != 16000:
-        import librosa
-        samples = librosa.resample(samples, orig_sr=sr, target_sr=16000)
+        from math import gcd
+        from scipy.signal import resample_poly
+        factor = gcd(sr, 16000)
+        samples = resample_poly(samples, 16000 // factor, sr // factor)
     cfg = Config(backend="parakeet" if args.model == "parakeet" else "cohere",
                  cohere_model="nano" if args.model == "parakeet" else args.model,
                  num_threads=args.threads, fallback_to_parakeet=False)

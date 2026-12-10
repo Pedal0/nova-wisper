@@ -1,6 +1,32 @@
 import numpy as np
+import pytest
+from types import SimpleNamespace
 
 from wisper.audio_capture import AudioCapture
+
+
+def test_failed_stream_start_releases_microphone(monkeypatch):
+    closed = []
+    def start():
+        raise RuntimeError("device failed")
+    monkeypatch.setattr("wisper.audio_capture.sd.InputStream", lambda **kwargs: SimpleNamespace(
+        start=start, close=lambda: closed.append(True)))
+    cap = AudioCapture()
+    with pytest.raises(RuntimeError, match="device failed"):
+        cap.start()
+    assert closed == [True] and cap._stream is None and not cap._capturing
+
+
+def test_failed_stream_stop_still_closes_microphone():
+    closed = []
+    def stop():
+        raise RuntimeError("device stopped responding")
+    cap = AudioCapture()
+    cap._capturing = True
+    cap._stream = SimpleNamespace(stop=stop, close=lambda: closed.append(True))
+    with pytest.raises(RuntimeError, match="device stopped"):
+        cap.stop()
+    assert closed == [True] and cap._stream is None and not cap._capturing
 
 
 def test_frames_accumulate_in_buffer():
@@ -28,3 +54,15 @@ def test_frames_ignored_when_not_capturing():
     cap._capturing = False
     cap._on_frames(np.ones((100, 1), dtype=np.float32))
     assert cap.snapshot().shape == (0,)
+
+
+def test_consumed_audio_is_released_without_losing_the_tail():
+    cap = AudioCapture()
+    cap._capturing = True
+    for start in range(0, 10000, 100):
+        cap._on_frames(np.arange(start, start + 100, dtype=np.float32))
+    np.testing.assert_array_equal(cap.snapshot(9550), np.arange(9550, 10000, dtype=np.float32))
+    assert sum(frame.nbytes for frame in cap._frames) == 450 * 4
+    cap._on_frames(np.arange(10000, 10100, dtype=np.float32))
+    np.testing.assert_array_equal(cap.stop(9850), np.arange(9850, 10100, dtype=np.float32))
+    assert not cap._frames and cap._discarded == 0

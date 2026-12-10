@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import yaml
+import pytest
 
 
 def build_module():
@@ -11,6 +12,24 @@ def build_module():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_build_puts_the_rune_ui_next_to_nova(tmp_path, monkeypatch):
+    build = build_module()
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "DIST", tmp_path / "dist")
+    exe = tmp_path / "ui/target/release/nova-ui.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"ui")
+    (tmp_path / "dist/Nova").mkdir(parents=True)
+    calls = []
+    monkeypatch.setattr(build.shutil, "which", lambda name: "cargo")
+    monkeypatch.setattr(build.subprocess, "run", lambda args, cwd: calls.append((args, cwd)) or SimpleNamespace(returncode=0))
+    assert build._build_ui(False) is True
+    assert calls == [(["cargo", "build", "--release", "--locked"], tmp_path / "ui")]
+    assert (tmp_path / "dist/Nova/nova-ui.exe").read_bytes() == b"ui"
+    monkeypatch.setattr(build.shutil, "which", lambda name: None)
+    assert build._build_ui(False) is False  # no Rust toolchain: the build stops instead of shipping without its UI
 
 
 def test_build_copies_models_without_hf_cache_and_backs_up_config(tmp_path, monkeypatch):
@@ -69,3 +88,17 @@ def test_rebuild_replaces_runtime_and_preserves_user_files(tmp_path, monkeypatch
     assert (installed / "_internal/new.dll").read_bytes() == b"new runtime"
     for name in ("notes.json", "launcher.json", "config.yaml"):
         assert (installed / name).read_text() == "user data"
+
+
+@pytest.mark.parametrize("backend, expected", [("", "parakeet"), ("backend: cohere\n", "cohere")])
+def test_rebuild_preserves_legacy_or_explicit_backend(tmp_path, monkeypatch, backend, expected):
+    build = build_module()
+    monkeypatch.setattr(build, "CONFIG", tmp_path / "config.yaml")
+    monkeypatch.setattr(build, "DIST", tmp_path / "dist")
+    build.CONFIG.write_text("backend: cohere\n", encoding="utf-8")
+    dest = build.DIST / "Nova/config.yaml"
+    dest.parent.mkdir(parents=True)
+    dest.write_text("model_dir: models/parakeet\nhotkey: f9\n" + backend, encoding="utf-8")
+    build._copy_config(False)
+    saved = yaml.safe_load(dest.read_text(encoding="utf-8"))
+    assert saved["backend"] == expected and saved["hotkey"] == "f9"

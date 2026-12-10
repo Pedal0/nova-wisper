@@ -8,6 +8,9 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from tkinter import messagebox
+
+from wisper.meeting_store import write_json
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +47,25 @@ def _action_label(
     return lbl
 
 
+_MONTHS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
+
+
+def stamp(created_at: str, now: datetime) -> str:
+    """The note's date as the Rune Notes window shows it; empty for a legacy note without one."""
+    try:
+        when = datetime.fromisoformat(created_at)
+    except (TypeError, ValueError):
+        return ""
+    clock = when.strftime("%H:%M")
+    days = (now.date() - when.date()).days
+    if days == 0:
+        return f"Aujourd’hui, {clock}"
+    if days == 1:
+        return f"Hier, {clock}"
+    year = "" if when.year == now.year else f" {when.year}"
+    return f"{when.day} {_MONTHS[when.month - 1]}{year}, {clock}"
+
+
 class NoteManager:
     """
     Voice-captured note storage (JSON) with a Toplevel notepad UI.
@@ -59,8 +81,12 @@ class NoteManager:
         self,
         schedule_ui: Callable[[Callable[[], None]], None],
         data_path: Path,
+        publish: Callable[[list[dict], bool], None] | None = None,
+        notify: Callable[[str], None] | None = None,
     ) -> None:
         self._schedule = schedule_ui
+        self._publish = publish  # the Rune UI draws the window: send it the list instead of building tk
+        self._notify = notify  # with Rune, a save error shows in the pill instead of a tk message box
         self._path = data_path
         self._notes: list[dict] = self._load()
         self._win: tk.Toplevel | None = None
@@ -79,37 +105,61 @@ class NoteManager:
             logger.exception("Could not load notes from %s", self._path)
         return []
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         try:
-            self._path.write_text(
-                json.dumps(self._notes, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except Exception:
+            write_json(self._path, self._notes)
+            return True
+        except OSError as exc:
             logger.exception("Could not save notes to %s", self._path)
+            if self._notify:
+                self._notify("Notes non enregistrées sur disque : " + str(exc))
+                return False
+            self._schedule(lambda error=str(exc): messagebox.showerror(
+                "Nova Notes", "Notes non enregistrées sur disque. Copiez le texte avant de fermer.\n" + error,
+                parent=self._win))
+            return False
 
     # ── Public API ────────────────────────────────────────────────────────────
 
     def on_note(self, text: str | None) -> None:
         """Thread-safe.  text=None → just open notepad.  text=str → save + open."""
-        if text:
-            entry = {
-                "id": str(uuid.uuid4()),
-                "text": text.strip(),
-                "created_at": datetime.now().isoformat(timespec="seconds"),
-            }
-            self._notes.append(entry)
-            self._save()
-            logger.debug("Note saved: %r", text)
-        self._schedule(self._open_or_refresh)
+        def add_note():
+            if text:
+                entry = {
+                    "id": str(uuid.uuid4()),
+                    "text": text.strip(),
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                }
+                self._notes.append(entry)
+                if self._save():
+                    logger.debug("Note saved: %r", text)
+            self._open_or_refresh()
+        self._schedule(add_note)
 
     def open_window(self) -> None:
         """Thread-safe: open or bring the notepad to the front."""
         self._schedule(self._open_or_refresh)
 
+    def edit(self, note_id: str, text: str) -> None:
+        """Thread-safe: an edit from the Rune Notes window."""
+        self._schedule(lambda: self._save_edit(note_id, text.strip()))
+
+    def delete(self, note_id: str) -> None:
+        """Thread-safe: a deletion from the Rune Notes window."""
+        self._schedule(lambda: self._delete(note_id))
+
+    def public_items(self) -> list[dict]:
+        """Newest first, with display dates; what the Rune UI receives."""
+        now = datetime.now()
+        return [{"id": n.get("id", ""), "text": n.get("text", ""), "stamp": stamp(n.get("created_at", ""), now)}
+                for n in reversed(self._notes)]
+
     # ── UI (all methods below MUST run on the tk main thread) ─────────────────
 
     def _open_or_refresh(self) -> None:
+        if self._publish:
+            self._publish(self.public_items(), True)
+            return
         if self._win is None or not self._win.winfo_exists():
             self._build_window()
         else:
@@ -178,6 +228,9 @@ class NoteManager:
         self._refresh_list()
 
     def _refresh_list(self) -> None:
+        if self._publish:
+            self._publish(self.public_items(), False)
+            return
         sf = self._scroll_frame
         if sf is None:
             return
@@ -342,11 +395,13 @@ class NoteManager:
                 note["text"] = new_text
                 note["edited_at"] = datetime.now().isoformat(timespec="seconds")
                 break
-        self._save()
-        logger.debug("Note edited: %r", new_text)
-        self._refresh_list()
+        if self._save():
+            logger.debug("Note edited: %r", new_text)
+            self._refresh_list()
 
     def _delete(self, note_id: str) -> None:
+        previous = self._notes
         self._notes = [n for n in self._notes if n.get("id") != note_id]
-        self._save()
+        if not self._save():
+            self._notes = previous
         self._refresh_list()

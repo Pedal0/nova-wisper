@@ -116,7 +116,7 @@ fn transcript(s: &Meetings) -> El {
 fn summary(s: &Meetings) -> El {
     let editor = text_input(&s.summary, theme::body()).on_edit(|s: &mut Meetings| &mut s.summary).read_only(s.state.readonly)
         .placeholder("Le compte rendu apparaît ici après Générer…".to_string(), theme::muted())
-        .w_full().padding(12.0).radius(theme::R_CARD).fill(theme::panel()).color(theme::ink());
+        .w_full().padding(12.0).radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom()).color(theme::ink());
     col().w_full().h_full().gap(10.0)
         .child(row().gap(8.0)
             .child(action("Générer…", "generate", true))
@@ -155,7 +155,7 @@ pub fn view(s: &Meetings, _: &mut Cx<Meetings>) -> El {
         col().w_full().h_full().gap(10.0).child(tabs(s)).child(if s.state.tab == 1 { summary(s) } else { transcript(s) }.grow(1.0).min_h(0.0))
     };
     let body = row().w_full().px(16.0).gap(14.0)
-        .child(col().w(250.0).h_full().padding(6.0).radius(theme::R_CARD).fill(theme::panel())
+        .child(col().w(250.0).h_full().padding(6.0).radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom())
             .child(list.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0)))
         .child(right.grow(1.0).min_w(0.0));
     let level = |source: &str| s.state.levels.get(source).copied().unwrap_or(0.0);
@@ -167,7 +167,7 @@ pub fn view(s: &Meetings, _: &mut Cx<Meetings>) -> El {
     if s.state.recording {
         footer = footer.child(row().gap(20.0).pt(4.0).child(meter("Micro", level("microphone"))).child(meter("Son PC", level("system"))));
     }
-    col().w_full().h_full().fill(theme::ground())
+    theme::glass_window(col().w_full().h_full())
         .child(toolbar)
         .child(body.grow(1.0).min_h(0.0))
         .child(footer)

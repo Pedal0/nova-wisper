@@ -134,7 +134,7 @@ fn app_row(s: &Apps, app: &AppEntry) -> El {
 }
 
 fn add_row(adding: &Adding) -> El {
-    col().w_full().padding(10.0).gap(8.0).radius(theme::R_CARD).fill(theme::panel())
+    col().w_full().padding(10.0).gap(8.0).radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom())
         .child(text("Nom pour la commande vocale").font(theme::meta()).color(theme::muted()))
         .child(text_input(&adding.name, theme::body()).single_line().on_edit(|s: &mut Apps| &mut s.adding.as_mut().unwrap().name)
             .px(10.0).py(7.0).radius(theme::R_CONTROL).fill(theme::ground()).color(theme::ink()))
@@ -165,7 +165,7 @@ fn assistant(s: &Apps) -> El {
     if s.editing_llm {
         let key_hint = if s.llm.has_key { "inchangée" } else { "aucune" };
         return col().w_full().px(8.0).gap(8.0).child(label)
-            .child(col().w_full().padding(12.0).gap(8.0).radius(theme::R_CARD).fill(theme::panel())
+            .child(col().w_full().padding(12.0).gap(8.0).radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom())
                 .child(field("Serveur", &s.base_url, "http://localhost:11434/v1", false, |s| &mut s.base_url))
                 .child(field("Clé API", &s.api_key, key_hint, true, |s| &mut s.api_key))
                 .child(field("Modèle", &s.model, "qwen3:8b", false, |s| &mut s.model))
@@ -176,7 +176,7 @@ fn assistant(s: &Apps) -> El {
     let host = s.llm.base_url.split("://").nth(1).unwrap_or(&s.llm.base_url).split('/').next().unwrap_or_default().to_string();
     let model = if s.llm.model.is_empty() { "Non configuré".to_string() } else { s.llm.model.clone() };
     col().w_full().px(8.0).gap(8.0).child(label)
-        .child(row().w_full().padding(12.0).gap(12.0).center_y().radius(theme::R_CARD).fill(theme::panel())
+        .child(row().w_full().padding(12.0).gap(12.0).center_y().radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom())
             .child(col().grow(1.0).min_w(0.0)
                 .child(text(model).font(theme::meta().family(rune::tok::Family::Mono)).color(theme::ink()))
                 .child(text(host).font(theme::meta()).color(theme::muted())))
@@ -216,7 +216,7 @@ pub fn view(s: &Apps, _: &mut Cx<Apps>) -> El {
         body = body.child(status);
     }
     body = body.child(assistant(s));
-    col().w_full().h_full().fill(theme::ground())
+    theme::glass_window(col().w_full().h_full())
         .child(header)
         .child(body.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0))
         .child(footer)

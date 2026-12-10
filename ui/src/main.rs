@@ -90,6 +90,11 @@ impl Dispatcher {
     }
 }
 
+/// A Nova window: transparent, so its glass root can show Windows' blur of the desktop behind it.
+fn glass<S: 'static>(spec: AppSpec<S>) -> App<S> {
+    App::new(spec).window_options(rune::WindowOptions { transparent: true, ..Default::default() })
+}
+
 fn spec<S>(title: &'static str, size: (f32, f32), init: fn() -> S, view: fn(&S, &mut rune::Cx<S>) -> rune::El) -> AppSpec<S> {
     AppSpec { fonts: FONTS, families: theme::FAMILIES, ..AppSpec::new(title, size, init, view) }
 }
@@ -107,16 +112,16 @@ fn main() {
         }
         let host = App::new(spec("Nova", (1.0, 1.0), || (), |_, _| el())).windowless();
         // Windows start hidden; Nova opens them (tray clicks, "nova note …").
-        let notes_app = App::new(spec("Notes", (360.0, 480.0), notes::Notes::default, notes::view)).windowless();
+        let notes_app = glass(spec("Notes", (360.0, 480.0), notes::Notes::default, notes::view)).windowless();
         let notes = notes_app.handle();
         notes.set_color_scheme(ColorScheme::Dark);
-        let apps_app = App::new(spec("Applications", (400.0, 560.0), apps::Apps::default, apps::view)).windowless();
+        let apps_app = glass(spec("Applications", (400.0, 560.0), apps::Apps::default, apps::view)).windowless();
         let apps = apps_app.handle();
         apps.set_color_scheme(ColorScheme::Dark);
-        let settings_app = App::new(spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view)).windowless();
+        let settings_app = glass(spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view)).windowless();
         let settings = settings_app.handle();
         settings.set_color_scheme(ColorScheme::Dark);
-        let meetings_app = App::new(spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view))
+        let meetings_app = glass(spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view))
             .windowless()
             .on_close(meetings::on_close)
             .turn_scope(|_| {}, meetings::after_turn);

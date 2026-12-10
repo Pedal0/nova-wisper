@@ -99,7 +99,7 @@ fn card(s: &Notes, note: &Note) -> El {
                     emit(&out);
                 }
             }));
-        return col().w_full().padding(10.0).gap(8.0).radius(theme::R_CARD).fill(theme::panel())
+        return col().w_full().padding(10.0).gap(8.0).radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom())
             .child(text_input(&s.edit, theme::body()).on_edit(|s: &mut Notes| &mut s.edit)
                 .min_h(64.0).padding(8.0).radius(theme::R_CONTROL).fill(theme::ground()).color(theme::ink()))
             .child(actions);
@@ -116,7 +116,7 @@ fn card(s: &Notes, note: &Note) -> El {
             .child(icon_button(&TRASH, "Supprimer", true, move |_: &mut Notes, _| emit(&Out::NoteDelete { id: delete_id.clone() })));
     }
     col().key(format!("note-{id}")).w_full().px(12.0).pt(8.0).pb(10.0).gap(2.0)
-        .radius(theme::R_CARD).fill(theme::panel()).hover_fill(theme::panel_hover())
+        .radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom()).hover_fill(theme::panel_hover())
         .on_hover_change(move |s: &mut Notes, on, _| {
             if on {
                 s.hovered = Some(id.clone());
@@ -141,7 +141,7 @@ pub fn view(s: &Notes, _: &mut Cx<Notes>) -> El {
     };
     let footer = row().w_full().px(16.0).py(10.0).border_sides([1.0, 0.0, 0.0, 0.0], theme::hairline())
         .child(text(HINT).font(theme::meta()).color(theme::muted()));
-    col().w_full().h_full().fill(theme::ground())
+    theme::glass_window(col().w_full().h_full())
         .child(header)
         .child(body.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0))
         .child(footer)

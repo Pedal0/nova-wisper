@@ -36,7 +36,7 @@ colors! {
     focus = 0x90b8ff, 1.0;
     danger = 0xf38ba8, 1.0;
     // The pill (Alex's border-beam reference): dark translucent glass, a top-lit rim, a coloured beam round the edge.
-    pill_body = 0x141418, 0.80;
+    pill_body = 0x101014, 0.42;
     pill_rim_top = 0xffffff, 0.32;
     pill_rim_bottom = 0xffffff, 0.06;
     pill_sheen = 0xffffff, 0.09;

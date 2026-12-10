@@ -203,6 +203,14 @@ pub fn view(s: &Pill, _: &mut Cx<Pill>) -> El {
         .size(w, pill_h)
         .radius(radius)
         .fill(theme::pill_body())
+        // Real glass: Windows blurs the desktop behind the pill (works unfocused); a light, saturated recipe keeps it clear.
+        .system_material_with(rune::SystemMaterial::Glass, rune::MaterialParams::new().luminosity_opacity(0.3).tint_opacity(0.06).saturation(1.8))
+        // Coloured light diffusing inside the glass from the bottom edge, drifting slowly (clipped to the capsule).
+        .radial_gradient([0.5 + 0.28 * (s.clock as f32 * 0.5).sin(), 1.1], [w * 0.42, pill_h * 0.95], [
+            (0.0, Color { a: 0.42, ..theme::beam_violet() }),
+            (0.45, Color { a: 0.22, ..theme::beam_blue() }),
+            (1.0, Color { a: 0.0, ..theme::beam_blue() }),
+        ])
         .border_gradient(1.0, theme::pill_rim_top(), theme::pill_rim_bottom())
         .shadow(2.0, 8.0, theme::pill_shadow())
         .opacity(alpha)

@@ -42,7 +42,11 @@ def _read_text(source):
                 info = archive.getinfo("word/document.xml")
                 if info.file_size > TEXT_LIMIT:
                     raise ValueError("Le texte du document dépasse 32 Mio.")
-                document = ET.fromstring(archive.read(info))
+                xml = archive.read(info)
+                # Word never writes a DTD; one here can only declare entities (expansion bombs, external files).
+                if b"<!DOCTYPE" in xml.replace(b"\x00", b"").upper():  # also UTF-16/32, which expat accepts
+                    raise ValueError("Document DOCX refusé : déclaration DTD interdite.")
+                document = ET.fromstring(xml)
             ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
             return "\n".join("".join(node.text or "" if node.tag == ns + "t" else "\n" if node.tag == ns + "br" else "\t"
                                     for node in paragraph.iter() if node.tag in (ns + "t", ns + "br", ns + "tab"))

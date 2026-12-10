@@ -91,6 +91,19 @@ def test_failed_import_never_publishes_partial_meeting(tmp_path, name, content):
     assert source.read_bytes() == content
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+def test_docx_with_entities_is_refused_before_parsing(tmp_path, encoding):
+    source = tmp_path / "bomb.docx"
+    bomb = ('<?xml version="1.0"?><!DOCTYPE w [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            '<w:body><w:p><w:r><w:t>&b;</w:t></w:r></w:p></w:body></w:document>')
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("word/document.xml", bomb.replace('version="1.0"?', f'version="1.0" encoding="{encoding}"?').encode(encoding))
+    with pytest.raises(ValueError, match="DTD"):
+        imported(source, tmp_path)
+    assert not list((tmp_path / "meetings").glob("*"))
+
+
 def test_docx_expanded_text_limit(tmp_path, monkeypatch):
     source = tmp_path / "huge.docx"
     with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_DEFLATED) as archive:

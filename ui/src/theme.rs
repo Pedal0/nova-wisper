@@ -2,7 +2,7 @@
 //! the original tkinter pill and PR #8's window palette.
 #![allow(dead_code)] // the windows use the rest in the next tasks
 
-use rune::{Color, El, MaterialParams, SystemMaterial, TextStyle};
+use rune::{Color, El, MaterialParams, Spring, SystemMaterial, TextStyle, el};
 
 /// An sRGB colour as Rune must receive it here.
 /// shortcut: Rune 554c6fd draws `Color` as linear light on this PC (double sRGB encoding, measured:
@@ -60,6 +60,18 @@ colors! {
 pub fn glass_window(root: El) -> El {
     root.fill(window_tint())
         .system_material_with(SystemMaterial::Glass, MaterialParams::new().luminosity_opacity(0.45).tint_opacity(0.1).saturation(1.5))
+}
+
+/// The selected tab or choice as a glass chip that flies from the old one to the new one on a springy curve,
+/// like rust-glass's tab bar (Rune's matched-geometry motion). Place it before the label so the label stays on top.
+pub fn indicator(id: impl Into<String>, radius: f32, fill: Color) -> El {
+    el().key("indicator")
+        .radius(radius)
+        .fill(fill)
+        .border_gradient(1.0, rim_top(), rim_bottom())
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .matched(id)
+        .matched_motion(Spring::new(0.42, 0.22))
 }
 
 pub const R_WINDOW: f32 = 12.0;

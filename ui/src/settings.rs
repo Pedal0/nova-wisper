@@ -117,9 +117,10 @@ fn segmented(key: &str, current: &str, choices: &[String]) -> El {
             let (key, value) = (key.to_string(), choice.clone());
             let item = row().h(26.0).px(10.0).center_y().radius(6.0)
                 .role("radio").label(choice_label(choice))
-                .child(text(choice_label(choice)).font(theme::meta()).color(if selected { theme::ink() } else { theme::muted() }))
+                .children(selected.then(|| theme::indicator(format!("choice-{key}"), 6.0, theme::selection())))
+                .child(text(choice_label(choice)).key("label").font(theme::meta()).color(if selected { theme::ink() } else { theme::muted() }))
                 .on_press_tx(move |s: &mut Settings, _| s.choose(&key, &value));
-            if selected { item.fill(theme::selection()) } else { item.hover_fill(theme::panel_hover()) }
+            if selected { item } else { item.hover_fill(theme::panel_hover()) }
         }))
 }
 
@@ -194,11 +195,12 @@ pub fn view(s: &Settings, _: &mut Cx<Settings>) -> El {
     let tabs = row().w_full().px(12.0).pt(12.0).pb(8.0).gap(4.0)
         .children(s.sections.iter().enumerate().map(|(i, section)| {
             let selected = i == s.tab;
-            let tab = row().h(30.0).px(12.0).center_y().radius(theme::R_CONTROL)
+            let tab = row().key(format!("tab-{i}")).h(30.0).px(12.0).center_y().radius(theme::R_CONTROL)
                 .role("tab").label(section.title.clone())
-                .child(text(section.title.clone()).font(theme::button()).color(if selected { theme::ink() } else { theme::muted() }))
+                .children(selected.then(|| theme::indicator("settings-tab", theme::R_CONTROL, theme::panel_hover())))
+                .child(text(section.title.clone()).key("label").font(theme::button()).color(if selected { theme::ink() } else { theme::muted() }))
                 .on_press_tx(move |s: &mut Settings, _| s.tab = i);
-            if selected { tab.fill(theme::panel()) } else { tab.hover_fill(theme::panel_hover()) }
+            if selected { tab } else { tab.hover_fill(theme::panel_hover()) }
         }));
     let mut page = col().w_full().px(12.0).pb(12.0).gap(12.0);
     if let Some(section) = s.sections.get(s.tab) {

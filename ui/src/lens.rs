@@ -9,7 +9,8 @@ use rune_fx::{Fx, FxFrame, FxLayer, FxOptions, FxRenderer, FxSlot, LensParams, S
 const LENS: u32 = 10;
 
 /// A glass lens over the selected tab or choice, flying with the chip under it (`theme::indicator`).
-/// Place it after the label: the lens refracts what was drawn before it.
+/// Place it before the label: the label stays sharp on top at rest; in flight the lens draws above
+/// the whole window and bends the labels it crosses.
 pub fn lens(id: impl Into<String>, radius: f32) -> El {
     rune::effect(LENS)
         .effect_backdrop(true)

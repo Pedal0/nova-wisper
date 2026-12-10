@@ -42,7 +42,7 @@ struct Dispatcher {
 impl Dispatcher {
     fn handle(&mut self, msg: In) {
         match msg {
-            In::PillShow | In::PillHide | In::PillText { .. } | In::PillFlash { .. } | In::PillConfig { .. } => {
+            In::PillShow | In::PillHide | In::PillText { .. } | In::PillFlash { .. } | In::PillConfig { .. } | In::PillPhase { .. } => {
                 pill::send(&self.pill, msg)
             }
             In::Tray(state) => {
@@ -105,7 +105,7 @@ fn main() {
     let tooling = std::env::args().any(|a| TOOLING_FLAGS.contains(&a.as_str()));
     rune::run_windows(move |_displays| -> Vec<rune::AnyWindowSpec> {
         if tooling {
-            let preview = AppSpec { scenes: pill::PREVIEW_SCENES, ..spec("Nova pill", (420.0, 110.0), pill::preview_init, pill::preview_view) };
+            let preview = AppSpec { scenes: pill::PREVIEW_SCENES, ..spec("Nova pill", (500.0, 120.0), pill::preview_init, pill::preview_view) };
             let notes = AppSpec { scenes: notes::PREVIEW_SCENES, ..spec("Notes", (360.0, 480.0), notes::Notes::default, notes::view) };
             let settings = AppSpec { scenes: settings::PREVIEW_SCENES, ..spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view) };
             let meetings = AppSpec { scenes: meetings::PREVIEW_SCENES, ..spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view) };

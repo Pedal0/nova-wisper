@@ -40,51 +40,6 @@ _LLM_TIMEOUT = 15  # seconds
 
 # ── Pure helpers (testable without UI or network) ─────────────────────────────
 
-def _extract_json(text: str) -> dict | None:
-    """
-    Extract the first JSON object from a potentially messy LLM response.
-
-    Handles:
-    - Markdown code fences: ```json ... ``` or ``` ... ```
-    - Leading prose: "Sure, here's what you need: {...}"
-    - Trailing content after the object
-    - Single-quoted keys/values (Python dict syntax from tiny models)
-    """
-    # Strip markdown code fences
-    cleaned = re.sub(r"```(?:json)?\s*", "", text)
-    cleaned = re.sub(r"```\s*$", "", cleaned).strip()
-
-    # Try direct parse
-    try:
-        result = json.loads(cleaned)
-        if isinstance(result, dict):
-            return result
-    except json.JSONDecodeError:
-        pass
-
-    # Find first {...} block (handles leading/trailing prose)
-    m = re.search(r"\{[^{}]*\}", cleaned, re.DOTALL)
-    if m:
-        block = m.group(0)
-        # Try the block as-is (standard JSON)
-        try:
-            result = json.loads(block)
-            if isinstance(result, dict):
-                return result
-        except json.JSONDecodeError:
-            pass
-        # Single-quote fallback on the block *only* — never on the whole string,
-        # which would corrupt prose apostrophes like "Here's" → "Here"s".
-        try:
-            result = json.loads(block.replace("'", '"'))
-            if isinstance(result, dict):
-                return result
-        except json.JSONDecodeError:
-            pass
-
-    return None
-
-
 def _extract_commands(text: str) -> list[dict]:
     """
     Extract one or more {app_name, action} commands from LLM output.
@@ -205,9 +160,8 @@ def _call_llm(text: str, app_names: list[str], llm_cfg: dict) -> list[dict]:
     content = choices[0]["message"].get("content", "") or ""
 
     # Reasoning models prepend a think-block before the actual answer.
-    # Different models use different tag names — strip them all so _extract_json
-    # only sees the final answer, not intermediate reasoning that may contain
-    # wrong candidate JSON objects.
+    # Different models use different tag names. Strip them so _extract_commands
+    # sees only the final answer, not incorrect JSON candidates in the reasoning.
     # Known formats:  <think>  <thinking>  <thought>  <reasoning>
     cleaned_content = re.sub(
         r"<(?:think|thinking|thought|reasoning)>.*?</(?:think|thinking|thought|reasoning)>",

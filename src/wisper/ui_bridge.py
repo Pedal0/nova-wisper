@@ -102,9 +102,23 @@ class RuneUI:
 class RunePill:
     """The dictation pill in the Rune UI, with the OverlayHUD methods the rest of Nova calls."""
 
-    def __init__(self, ui: RuneUI, width: int = 220) -> None:
+    def __init__(self, ui: RuneUI, width: int = 380) -> None:
         self._ui = ui
-        ui.send("pill.config", width=width)  # overlay_width, as the tkinter pill
+        # overlay_width, at least 380 px as the tkinter pill: the phase label and the text need two lines' room.
+        ui.send("pill.config", width=max(380, width))
+
+    # The dictation's stages after the key is released (PR #9's staged pill): the UI paces them so each reads.
+    def processing(self) -> None:
+        self._ui.send("pill.phase", phase="processing")
+
+    def final(self, text: str) -> None:
+        self._ui.send("pill.phase", phase="final", text=text)
+
+    def inserting(self) -> None:
+        self._ui.send("pill.phase", phase="inserting")
+
+    def inserted(self) -> None:
+        self._ui.send("pill.phase", phase="inserted")
 
     def show(self) -> None:
         self._ui.send("pill.show")

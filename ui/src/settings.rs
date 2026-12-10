@@ -199,6 +199,7 @@ pub fn view(s: &Settings, _: &mut Cx<Settings>) -> El {
                 .role("tab").label(section.title.clone())
                 .children(selected.then(|| theme::indicator("settings-tab", theme::R_CONTROL, theme::panel_hover())))
                 .child(text(section.title.clone()).key("label").font(theme::button()).color(if selected { theme::ink() } else { theme::muted() }))
+                .children(selected.then(|| crate::lens::lens("settings-tab-lens", theme::R_CONTROL)))
                 .on_press_tx(move |s: &mut Settings, _| s.tab = i);
             if selected { tab } else { tab.hover_fill(theme::panel_hover()) }
         }));

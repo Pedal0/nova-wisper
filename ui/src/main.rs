@@ -1,6 +1,7 @@
 //! nova-ui: Nova's visible UI. Nova (Python) starts it and drives it over stdin/stdout.
 
 mod apps;
+mod lens;
 mod meetings;
 mod notes;
 mod pill;
@@ -92,7 +93,7 @@ impl Dispatcher {
 
 /// A Nova window: transparent, so its glass root can show Windows' blur of the desktop behind it.
 fn glass<S: 'static>(spec: AppSpec<S>) -> App<S> {
-    App::new(spec).window_options(rune::WindowOptions { transparent: true, ..Default::default() })
+    App::new(spec).window_options(rune::WindowOptions { transparent: true, ..Default::default() }).compositor(lens::Glass::default())
 }
 
 fn spec<S>(title: &'static str, size: (f32, f32), init: fn() -> S, view: fn(&S, &mut rune::Cx<S>) -> rune::El) -> AppSpec<S> {
@@ -108,7 +109,7 @@ fn main() {
             let settings = AppSpec { scenes: settings::PREVIEW_SCENES, ..spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view) };
             let meetings = AppSpec { scenes: meetings::PREVIEW_SCENES, ..spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view) };
             let apps = AppSpec { scenes: apps::PREVIEW_SCENES, ..spec("Applications", (400.0, 560.0), apps::Apps::default, apps::view) };
-            return vec![WindowSpec::new("nova-pill", preview).into(), WindowSpec::new("notes", notes).into(), WindowSpec::new("apps", apps).into(), WindowSpec::new("settings", settings).into(), WindowSpec::new("meetings", meetings).into()];
+            return vec![WindowSpec::new("nova-pill", preview).into(), WindowSpec::new("notes", notes).into(), WindowSpec::new("apps", apps).into(), WindowSpec::from_app("settings", glass(settings)).into(), WindowSpec::from_app("meetings", glass(meetings)).into()];
         }
         let host = App::new(spec("Nova", (1.0, 1.0), || (), |_, _| el())).windowless();
         // Windows start hidden; Nova opens them (tray clicks, "nova note …").

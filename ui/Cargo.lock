@@ -1731,6 +1731,7 @@ name = "nova-ui"
 version = "0.1.0"
 dependencies = [
  "rune",
+ "rune-fx",
  "serde",
  "serde_json",
  "windows",
@@ -2795,6 +2796,17 @@ dependencies = [
  "serde_json",
  "unicode-segmentation",
  "zeroize",
+]
+
+[[package]]
+name = "rune-fx"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=554c6fd612efe7aaf74118b2cc256e5b63cd0b98#554c6fd612efe7aaf74118b2cc256e5b63cd0b98"
+dependencies = [
+ "bytemuck",
+ "rune-motion",
+ "rune-staging",
+ "wgpu",
 ]
 
 [[package]]

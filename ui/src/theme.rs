@@ -51,6 +51,12 @@ colors! {
     pill_chip = 0xffffff, 0.06;
     pill_text = 0xe4e6ee, 1.0;
     pill_hint = 0x9a9cab, 1.0;
+    // The stage label's colour, as PR #9's pill.
+    phase_listen = 0xbcd9ea, 1.0;
+    phase_process = 0xd0c4e8, 1.0;
+    phase_final = 0xd3d8e8, 1.0;
+    phase_insert = 0xc4dfd9, 1.0;
+    phase_status = 0xbbc4d5, 1.0;
     beam_blue = 0x3b82f6, 1.0;
     beam_violet = 0xd946ef, 1.0;
     beam_amber = 0xf5a623, 1.0;
@@ -98,6 +104,9 @@ pub fn meta() -> TextStyle {
 }
 pub fn button() -> TextStyle {
     TextStyle::new(13.5, 500.0)
+}
+pub fn pill_label() -> TextStyle {
+    TextStyle::new(10.5, 500.0)
 }
 pub fn pill_font() -> TextStyle {
     TextStyle::new(13.5, 400.0) // Segoe UI 10 pt in the tkinter pill

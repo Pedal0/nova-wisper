@@ -102,8 +102,16 @@ def test_rune_pill_sends_its_width_then_flashes(tmp_path, events):
     try:
         ui.start(timeout=5)
         pill = RunePill(ui, width=260)
-        assert next_echo(events) == {"t": "pill.config", "width": 260}
+        assert next_echo(events) == {"t": "pill.config", "width": 380}  # two lines need room: 380 px at least
         pill.flash("Nova en pause", duration_ms=1500)
         assert next_echo(events) == {"t": "pill.flash", "text": "Nova en pause", "ms": 1500}
+        # The orchestrator's stages after release (PR #9) reach the pill as phases.
+        pill.processing()
+        pill.final("Bonjour.")
+        pill.inserting()
+        pill.inserted()
+        assert [next_echo(events) for _ in range(4)] == [
+            {"t": "pill.phase", "phase": "processing"}, {"t": "pill.phase", "phase": "final", "text": "Bonjour."},
+            {"t": "pill.phase", "phase": "inserting"}, {"t": "pill.phase", "phase": "inserted"}]
     finally:
         ui.stop()

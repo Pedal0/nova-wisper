@@ -1,10 +1,12 @@
-//! The dictation pill, as the original tkinter one (overlay.py): a navy capsule at the bottom centre that
-//! grows from a drop, rises 40 px into place, shows blue bars and keeps the last words of the text.
+//! The dictation pill: grows from a drop at the bottom centre and rises into place (the original tkinter
+//! pill), glass with a coloured beam (Alex's reference), and a label over the text naming the dictation's
+//! stage, paced so each one reads (PR #9's staged pill).
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use std::sync::OnceLock;
 
-use rune::{Align, AppHandle, Color, Cx, El, OverlayHandle, OverlaySpec, ScreenEdge, Tx, el, row, text};
+use rune::{Align, AppHandle, Color, Cx, El, OverlayHandle, OverlaySpec, ScreenEdge, Tx, col, el, row, text};
 
 use crate::protocol::In;
 use crate::theme;
@@ -14,9 +16,69 @@ const APPEAR: f64 = 0.336; // drop to pill, as 21 tkinter ticks of 16 ms
 const FRAME: Duration = Duration::from_millis(16);
 const BAR_FREQS: [f32; 5] = [1.00, 1.35, 0.75, 1.60, 0.90];
 const BAR_PHASES: [f32; 5] = [0.00, 0.52, 1.15, 1.87, 2.44];
-pub const HEIGHT: f32 = 58.0;
+pub const HEIGHT: f32 = 64.0;
 const PAD: f32 = 5.0;
 const RISE: f32 = 40.0;
+
+/// How long « Terminé » stays before the pill hides (PR #9: 1100 ms).
+const DONE: f64 = 1.1;
+
+/// Where the dictation is, shown as a label over the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Phase {
+    #[default]
+    Listening,
+    Preview,
+    Processing,
+    Final,
+    Inserting,
+    Inserted,
+    Status,
+}
+
+impl Phase {
+    pub fn label(self) -> &'static str {
+        match self {
+            Phase::Listening => "Écoute",
+            Phase::Preview => "Aperçu provisoire",
+            Phase::Processing => "Traitement",
+            Phase::Final => "Texte final",
+            Phase::Inserting => "Insertion",
+            Phase::Inserted => "Terminé",
+            Phase::Status => "Nova",
+        }
+    }
+
+    fn color(self) -> Color {
+        match self {
+            Phase::Listening | Phase::Preview => theme::phase_listen(),
+            Phase::Processing => theme::phase_process(),
+            Phase::Final => theme::phase_final(),
+            Phase::Inserting | Phase::Inserted => theme::phase_insert(),
+            Phase::Status => theme::phase_status(),
+        }
+    }
+
+    /// The least time a stage stays before the next queued one shows (PR #9: 220, 400 and 280 ms).
+    fn hold(self) -> f64 {
+        match self {
+            Phase::Processing => 0.22,
+            Phase::Final => 0.40,
+            Phase::Inserting => 0.28,
+            _ => 0.0,
+        }
+    }
+
+    fn named(name: &str) -> Option<Phase> {
+        match name {
+            "processing" => Some(Phase::Processing),
+            "final" => Some(Phase::Final),
+            "inserting" => Some(Phase::Inserting),
+            "inserted" => Some(Phase::Inserted),
+            _ => None,
+        }
+    }
+}
 
 /// Seconds since the UI started: one clock for the stdin thread and the overlay's poll.
 pub fn now() -> f64 {
@@ -43,14 +105,19 @@ pub struct Pill {
     next_char_at: f64,
     hide_at: Option<f64>,
     clock: f64,
+    pub phase: Phase,
+    phase_at: f64,
+    /// Stages that arrived while the current one still has to stay.
+    queue: VecDeque<(Phase, Option<String>)>,
     pub handle: Option<OverlayHandle<Pill>>,
 }
 
 impl Default for Pill {
     fn default() -> Self {
         Self {
-            visible: false, width: 220.0, native: false, t: 0.0, last: 0.0, target: Vec::new(), shown: 0,
-            next_char_at: 0.0, hide_at: None, clock: 0.0, handle: None,
+            visible: false, width: 380.0, native: false, t: 0.0, last: 0.0, target: Vec::new(), shown: 0,
+            next_char_at: 0.0, hide_at: None, clock: 0.0, phase: Phase::Listening, phase_at: 0.0, queue: VecDeque::new(),
+            handle: None,
         }
     }
 }
@@ -61,19 +128,34 @@ impl Pill {
         match msg {
             In::PillShow => {
                 self.hide_at = None;
+                self.queue.clear();
+                (self.phase, self.phase_at) = (Phase::Listening, now);
                 self.appear(now)
             }
             In::PillHide => {
                 self.hide_at = None;
+                self.queue.clear();
                 self.visible = false;
                 None
             }
             In::PillText { text } => {
                 self.hide_at = None;
+                if !text.is_empty() && matches!(self.phase, Phase::Listening | Phase::Preview) {
+                    self.phase = Phase::Preview;
+                }
                 self.set_text(text, now);
                 None
             }
+            In::PillPhase { phase, text } => {
+                if let Some(phase) = Phase::named(phase) {
+                    self.queue.push_back((phase, text.clone()));
+                    self.advance(now);
+                }
+                None
+            }
             In::PillFlash { text, ms } => {
+                self.queue.clear();
+                (self.phase, self.phase_at) = (Phase::Status, now);
                 self.set_text(text, now);
                 self.hide_at = Some(now + *ms as f64 / 1000.0);
                 self.appear(now)
@@ -89,6 +171,7 @@ impl Pill {
     /// Advances typing, the flash timer and the fade; `Some(false)` once a fade-out has finished.
     pub fn tick(&mut self, now: f64) -> Option<bool> {
         self.clock = now;
+        self.advance(now);
         let step = ((now - self.last).max(0.0) / APPEAR) as f32;
         self.last = now;
         while self.shown < self.target.len() && now >= self.next_char_at {
@@ -122,9 +205,29 @@ impl Pill {
         self.target[..self.shown].iter().collect()
     }
 
-    /// Shown for dictation with nothing heard yet; a flash always brings its own text.
-    pub fn listening(&self) -> bool {
-        self.target.is_empty()
+    /// What shows while there is no text yet; a flash and the final text always bring their own.
+    pub fn placeholder(&self) -> Option<&'static str> {
+        if !self.target.is_empty() {
+            return None;
+        }
+        match self.phase {
+            Phase::Listening | Phase::Preview => Some("Je vous écoute…"),
+            Phase::Processing => Some("Finalisation de la dictée…"),
+            _ => None,
+        }
+    }
+
+    /// Shows the queued stages in turn, each staying at least its hold; « Terminé » hides the pill after a moment.
+    fn advance(&mut self, now: f64) {
+        while !self.queue.is_empty() && now - self.phase_at >= self.phase.hold() {
+            let (phase, text) = self.queue.pop_front().expect("not empty");
+            (self.phase, self.phase_at) = (phase, now);
+            match phase {
+                Phase::Final => self.set_text(text.as_deref().filter(|t| !t.is_empty()).unwrap_or("Aucun texte reconnu"), now),
+                Phase::Inserted => self.hide_at = Some(now + DONE),
+                _ => {}
+            }
+        }
     }
 
     fn appear(&mut self, now: f64) -> Option<bool> {
@@ -225,13 +328,15 @@ pub fn view(s: &Pill, _: &mut Cx<Pill>) -> El {
             el().size(2.5, 1.6 * h).radius(1.25).fill(theme::mix(theme::wave_lo(), theme::wave_hi(), h / 8.0))
         }));
         let chip = row().size(pill_h - 12.0, pill_h - 12.0).radius((pill_h - 12.0) / 2.0).fill(theme::pill_chip()).center().child(bars);
-        let words = if s.listening() {
-            text("À l’écoute…").font(theme::pill_font()).color(theme::pill_hint())
-        } else {
-            text(s.label()).font(theme::pill_font()).color(theme::pill_text())
+        let words = match s.placeholder() {
+            Some(hint) => text(hint).font(theme::pill_font()).color(theme::pill_hint()),
+            None => text(s.label()).font(theme::pill_font()).color(theme::pill_text()),
         };
-        let words = words.truncate_head().w((pill_w - pill_h - 18.0).max(0.0));
-        capsule = capsule.child(row().h(pill_h).pl(6.0).gap(10.0).center_y().opacity(fade).child(chip).child(words));
+        let width = (pill_w - pill_h - 18.0).max(0.0);
+        let lines = col().gap(1.0).w(width)
+            .child(text(s.phase.label()).font(theme::pill_label()).color(s.phase.color()))
+            .child(words.truncate_head().w(width));
+        capsule = capsule.child(row().h(pill_h).pl(6.0).gap(10.0).center_y().opacity(fade).child(chip).child(lines));
     }
     // The root stays unfilled so everything around the capsule is transparent.
     el().w_full().h_full().child(capsule)
@@ -310,6 +415,15 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Pill))] = &[
     ("pill-long", |s| *s = preview("Aujourd'hui je teste la nouvelle version de Nova, il faut vérifier la ponctuation", 10.0)),
     ("pill-drop", |s| *s = preview("", 0.12)),
     ("pill-listening", |s| *s = preview("", 10.0)),
+    ("pill-processing", |s| {
+        *s = preview("bonjour ceci est un test de la pastille", 10.0);
+        s.apply(&In::PillPhase { phase: "processing".into(), text: None }, 10.0);
+    }),
+    ("pill-final", |s| {
+        *s = preview("bonjour ceci est un test", 10.0);
+        s.apply(&In::PillPhase { phase: "final".into(), text: Some("Bonjour, ceci est un test de la pastille.".into()) }, 10.0);
+        s.tick(20.0);
+    }),
     ("pill-wide", |s| {
         *s = preview("Bonjour, ceci est un test de dictée", 10.0);
         s.width = 320.0;
@@ -412,15 +526,52 @@ mod tests {
     fn listening_until_something_is_heard() {
         let mut pill = Pill::default();
         pill.apply(&In::PillShow, 0.0);
-        assert!(pill.listening());
+        assert_eq!((pill.phase, pill.placeholder()), (Phase::Listening, Some("Je vous écoute…")));
         pill.apply(&text("Bonjour"), 0.0);
-        assert!(!pill.listening());
+        assert_eq!((pill.phase, pill.placeholder()), (Phase::Preview, None));
+    }
+
+    fn phase(name: &str, text: Option<&str>) -> In {
+        In::PillPhase { phase: name.into(), text: text.map(Into::into) }
+    }
+
+    #[test]
+    fn stages_after_release_are_paced_then_the_pill_hides() {
+        let mut pill = Pill::default();
+        pill.apply(&In::PillShow, 0.0);
+        pill.apply(&text("bonjour"), 0.0);
+        // The orchestrator sends them all at once: typing does not wait for the pill.
+        for msg in [phase("processing", None), phase("final", Some("Bonjour.")), phase("inserting", None), phase("inserted", None)] {
+            pill.apply(&msg, 1.0);
+        }
+        assert_eq!(pill.phase, Phase::Processing);
+        pill.tick(1.1);
+        assert_eq!(pill.phase, Phase::Processing);
+        pill.tick(1.25);
+        assert_eq!(pill.phase, Phase::Final);
+        pill.tick(2.0);
+        assert_eq!(pill.label(), "Bonjour.");
+        assert_eq!(pill.phase, Phase::Inserting);
+        pill.tick(2.3);
+        assert_eq!(pill.phase, Phase::Inserted);
+        assert!(pill.visible);
+        pill.tick(3.5);
+        assert!(!pill.visible);
+    }
+
+    #[test]
+    fn an_empty_final_says_so() {
+        let mut pill = Pill::default();
+        pill.apply(&In::PillShow, 0.0);
+        pill.apply(&phase("final", Some("")), 0.5);
+        pill.tick(5.0);
+        assert_eq!(pill.label(), "Aucun texte reconnu");
     }
 
     #[test]
     fn config_sets_the_width() {
         let mut pill = Pill::default();
-        assert_eq!(pill.width, 220.0);
+        assert_eq!(pill.width, 380.0);
         pill.apply(&In::PillConfig { width: 260.0 }, 0.0);
         assert_eq!(pill.width, 260.0);
     }

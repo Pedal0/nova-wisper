@@ -119,9 +119,13 @@ fn transcript(s: &Meetings) -> El {
 }
 
 fn summary(s: &Meetings) -> El {
-    let editor = text_input(&s.summary, theme::body()).on_edit(|s: &mut Meetings| &mut s.summary).read_only(s.state.readonly)
+    // Document-style (Return starts a new line) and inside a scrolling frame: a long summary stays in the box.
+    let field = text_input(&s.summary, theme::body()).key("summary").on_edit(|s: &mut Meetings| &mut s.summary)
+        .read_only(s.state.readonly).return_inserts_newline(true)
         .placeholder("Le compte rendu apparaît ici après Générer…".to_string(), theme::muted())
-        .w_full().padding(12.0).radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom()).color(theme::ink());
+        .w_full().color(theme::ink());
+    let editor = col().w_full().padding(12.0).radius(theme::R_CARD).fill(theme::panel())
+        .border_gradient(1.0, theme::rim_top(), theme::rim_bottom()).child(field);
     col().w_full().h_full().gap(10.0)
         .child(row().gap(8.0)
             .child(action("Générer…", "generate", true))
@@ -220,6 +224,13 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Meetings))] = &[
         s.state.levels = [("microphone".to_string(), 62.0), ("system".to_string(), 35.0)].into_iter().collect();
     }),
     ("meetings-empty", |s| *s = Meetings::default()),
+    ("meetings-long-summary", |s| {
+        *s = sample();
+        s.state.tab = 1;
+        let long = (1..=40).map(|n| format!("Ligne {n} du compte rendu : une décision ou une action assez longue pour revenir à la ligne dans le cadre."))
+            .collect::<Vec<_>>().join("\n");
+        s.summary = TextEdit::new(long);
+    }),
     ("meetings-preflight", |s| {
         *s = sample();
         with_dialog(s, crate::protocol::Dialog {

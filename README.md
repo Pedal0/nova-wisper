@@ -28,7 +28,7 @@ See [Cohere setup, CPU settings and measurements](docs/cohere.md). The transcrip
 **Key capabilities:**
 
 - **Push-to-talk** hold Right Ctrl to record, release to inject
-- **Real-time preview** partial transcription displayed in the overlay while you speak
+- **Provisional preview** locally refreshed transcription in the overlay while you speak
 - **Universal injection** types into any focused window via `SendInput`
 - **Offline dictation** audio is transcribed locally
 - **Voice notes** capture ideas hands-free with `nova note <text>`
@@ -154,9 +154,9 @@ Launch `dist/Nova/Nova.exe` (or `uv run --extra cohere --extra meetings python s
 
 | Action | Result |
 |---|---|
-| Hold **Right Ctrl** | Starts recording, pill overlay appears |
-| Speak | Partial transcription shown in real time |
-| Release **Right Ctrl** | Final transcription injected at cursor position |
+| Hold **Right Ctrl** | Starts recording; animated overlay appears at the bottom-center |
+| Speak | The provisional text is refreshed when the local model returns a result |
+| Release **Right Ctrl** | Overlay shows processing, final text, insertion and confirmation; text is injected immediately at the cursor |
 
 The hotkey can be changed in `config.yaml` (see [Configuration](#configuration)).
 
@@ -269,7 +269,7 @@ fallback_to_parakeet: true
 live_preview: true         # false: only decode at pauses and on release
 device: "cpu"               # "cpu" | "cuda"
 model_dir: "models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-overlay_width: 220          # width of the pill HUD in pixels
+overlay_width: 380          # HUD width in pixels (minimum 380 for staged transcription)
 inject_min_chars: 1         # minimum characters required to inject text
 log_level: "INFO"           # "DEBUG" | "INFO" | "WARNING"
 ```
@@ -301,7 +301,7 @@ nova/
 │   ├── hotkey.py        # push-to-talk key listener
 │   ├── notes.py         # voice note capture + notepad UI
 │   ├── launcher.py      # app launcher/closer via LLM + settings UI
-│   ├── overlay/         # animated glass pill HUD
+│   ├── overlay/         # tkinter dictation HUD (fallback when nova-ui.exe is missing)
 │   ├── tray.py          # system tray icon
 │   ├── config.py        # configuration dataclass
 │   └── logging_setup.py

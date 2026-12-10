@@ -24,10 +24,14 @@ class FakeTranscriber:
 
 class FakeOverlay:
     def __init__(self):
-        self.shown = False; self.hidden = False; self.texts = []
-    def show(self): self.shown = True
+        self.shown = False; self.hidden = False; self.texts = []; self.stages = []
+    def show(self): self.shown = True; self.stages.append("listening")
     def update(self, t): self.texts.append(t)
-    def hide(self): self.hidden = True
+    def processing(self): self.stages.append("processing")
+    def final(self, t): self.stages.append(("final", t))
+    def inserting(self): self.stages.append("inserting")
+    def inserted(self): self.stages.append("inserted")
+    def hide(self): self.hidden = True; self.stages.append("hidden")
 
 
 class FakeInjector:
@@ -82,7 +86,9 @@ def test_release_transcribes_hides_and_injects():
     o = make_orch()
     o.on_press()
     o.on_release()
-    assert o.overlay.hidden is True
+    assert o.overlay.stages == ["listening", "processing", ("final", "bonjour ceci est un test"),
+                                "inserting", "inserted"]
+    assert not o.overlay.hidden
     assert o.injector.typed == ["bonjour ceci est un test"]
 
 
@@ -90,6 +96,34 @@ def test_release_without_press_does_nothing():
     o = make_orch()
     o.on_release()
     assert o.injector.typed == []
+
+
+def test_insertion_failure_never_announces_success():
+    o = make_orch()
+    o.injector.type = lambda _: (_ for _ in ()).throw(RuntimeError("target unavailable"))
+    o.on_press()
+    with pytest.raises(RuntimeError, match="target unavailable"):
+        o.on_release()
+    assert o.overlay.stages[-2:] == ["inserting", "hidden"]
+    assert "inserted" not in o.overlay.stages
+
+
+def test_cancellation_during_injection_does_not_announce_success():
+    o = make_orch()
+    o.injector.type = lambda _: o._cancelled.set()
+    o.on_press()
+    o.on_release()
+    assert "inserted" not in o.overlay.stages
+    o.cancel()
+    assert o.overlay.hidden
+
+
+def test_cancellation_after_final_does_not_inject():
+    o = make_orch()
+    o.overlay.final = lambda _: o._cancelled.set()
+    o.on_press()
+    o.on_release()
+    assert not o.injector.typed and o.overlay.hidden
 
 
 def test_empty_transcription_not_injected():
@@ -179,6 +213,15 @@ def test_nova_command_routed_even_when_chunked():
     o.on_release()
     assert calls == ["nova open discord"]
     assert o.injector.typed == []
+
+
+def test_nova_note_hides_dictation_before_opening_note():
+    o = make_rt_orch(text="nova note acheter du pain")
+    received = []
+    o.note_callback = lambda content: received.append((content, o.overlay.hidden))
+    o.on_release()
+    assert received == [("acheter du pain", True)]
+    assert not o.injector.typed and "inserted" not in o.overlay.stages
 
 
 @pytest.mark.parametrize("seconds", [14, 40])

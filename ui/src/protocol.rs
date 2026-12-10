@@ -19,6 +19,13 @@ pub enum In {
     PillFlash { text: String, ms: u64 },
     #[serde(rename = "pill.config")]
     PillConfig { width: f32 },
+    /// A dictation stage after release: processing, final (with the final text), inserting, inserted.
+    #[serde(rename = "pill.phase")]
+    PillPhase {
+        phase: String,
+        #[serde(default)]
+        text: Option<String>,
+    },
     #[serde(rename = "tray")]
     Tray(TrayState),
     #[serde(rename = "notes")]

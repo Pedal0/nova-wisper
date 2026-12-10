@@ -1,4 +1,9 @@
 """The Réunions window drawn by Rune: MeetingManager keeps its state machine, the widgets are stand-ins."""
+import threading
+import time
+
+import pytest
+
 from wisper.config import Config
 from wisper.meeting_store import create_meeting, read_json, write_json
 from wisper.meetings import MeetingManager
@@ -74,6 +79,88 @@ def test_unchanged_state_is_not_sent_again(tmp_path, monkeypatch):
     m.status.set("Finalisation des pistes…")
     m._publish()
     assert len(published) == count + 1 and published[-1]["open"] is False
+
+
+def answer(m, published, reply):
+    m.handle({"e": "meeting.dialog", "id": published[-1]["dialog"]["id"], "answer": reply})
+
+
+def test_errors_show_as_a_dialog_until_dismissed(tmp_path, monkeypatch):
+    published = []
+    m = manager(tmp_path, monkeypatch, published)
+    m._open()
+    m._error("Disque plein")
+    assert published[-1]["dialog"]["kind"] == "message" and published[-1]["dialog"]["text"] == "Disque plein"
+    answer(m, published, {})
+    assert published[-1]["dialog"] is None
+
+
+def test_delete_needs_an_explicit_confirmation(tmp_path, monkeypatch):
+    published = []
+    m = manager(tmp_path, monkeypatch, published)
+    folder = meeting(m)
+    m._open()
+    m.handle({"e": "meeting.select", "id": folder.name})
+    m.handle({"e": "meeting.action", "id": "delete"})
+    assert published[-1]["dialog"]["kind"] == "confirm"
+    answer(m, published, {"action": "cancel"})
+    assert folder.exists()
+    m.handle({"e": "meeting.action", "id": "delete"})
+    answer(m, published, {"ok": True})
+    assert not folder.exists() and published[-1]["items"] == []
+
+
+def test_recording_starts_only_with_consent(tmp_path, monkeypatch):
+    published, started = [], []
+    m = manager(tmp_path, monkeypatch, published)
+    monkeypatch.setattr("wisper.meetings.devices", lambda: ([{"name": "Micro A"}], [{"name": "Casque"}]))
+    monkeypatch.setattr(m, "_background", lambda job, done=lambda value: None, failed=None, wait_on_close=True: done(job()))
+    monkeypatch.setattr(m, "_start_recording", lambda *args, **kwargs: started.append((args, kwargs)))
+    m._open()
+    m.handle({"e": "meeting.action", "id": "record"})
+    dialog = published[-1]["dialog"]
+    assert dialog["kind"] == "preflight" and dialog["microphones"] == ["", "Micro A"] and dialog["outputs"] == ["", "Casque"]
+    answer(m, published, {"action": "start", "title": "Point", "microphone": "Micro A", "output": "Casque", "informed": False})
+    assert started == [] and "Informer les participants" in published[-1]["dialog"]["status"]
+    answer(m, published, {"action": "start", "title": "Point", "microphone": "Micro A", "output": "Casque",
+                          "informed": True, "live_minutes": False})
+    assert started == [(("Point", "Micro A", "Casque"), {"live_minutes": False})]
+    assert published[-1]["dialog"] is None
+
+
+@pytest.mark.parametrize("reply, sent", [({"send": True}, True), ({"action": "cancel"}, False), (None, False)])
+def test_an_api_request_leaves_only_on_an_explicit_send(tmp_path, monkeypatch, reply, sent):
+    published, result = [], []
+    m = manager(tmp_path, monkeypatch, published)
+    m._open()
+    config = Config(summary_base_url="http://localhost:11434/v1", summary_model="qwen3.5:4b")
+    worker = threading.Thread(target=lambda: result.append(m._approve_minutes(config, "texte à envoyer")))
+    worker.start()
+    for _ in range(100):
+        if published[-1]["dialog"]:
+            break
+        time.sleep(0.01)
+    dialog = published[-1]["dialog"]
+    assert dialog["kind"] == "approve" and dialog["body"] == "texte à envoyer" and "localhost:11434" in dialog["text"]
+    if reply is None:
+        m.handle({"e": "meeting.action", "id": "hide"})  # closing the window refuses
+    else:
+        answer(m, published, reply)
+    worker.join(5)
+    assert result == [sent]
+
+
+def test_naming_a_speaker_saves_it(tmp_path, monkeypatch):
+    published = []
+    m = manager(tmp_path, monkeypatch, published)
+    folder = meeting(m)
+    m._open()
+    m.handle({"e": "meeting.select", "id": folder.name})
+    m.handle({"e": "meeting.segment", "id": "s1"})
+    m.handle({"e": "meeting.action", "id": "name"})
+    assert published[-1]["dialog"]["kind"] == "name" and published[-1]["dialog"]["name"] == "Alex"
+    answer(m, published, {"name": " Alexandre "})
+    assert read_json(folder / "meeting.json")["speakers"]["S1"]["name"] == "Alexandre"
 
 
 def test_record_goes_through_the_consent_dialog(tmp_path, monkeypatch):

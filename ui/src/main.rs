@@ -1,6 +1,7 @@
 //! nova-ui: Nova's visible UI. Nova (Python) starts it and drives it over stdin/stdout.
 
 mod apps;
+mod dialogs;
 mod lens;
 mod meetings;
 mod notes;

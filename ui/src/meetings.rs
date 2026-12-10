@@ -16,6 +16,8 @@ pub struct Meetings {
     sent: String,
     /// The meeting whose text is in the editor: a click selects another before Python swaps the text.
     summary_for: Option<String>,
+    /// What is typed or chosen in the open dialog.
+    pub draft: crate::dialogs::Draft,
 }
 
 impl Meetings {
@@ -29,6 +31,7 @@ impl Meetings {
             self.summary = TextEdit::new(summary);
         }
         self.state = state;
+        self.draft.follow(self.state.dialog.as_ref());
     }
 
     /// After each turn: the typed summary goes to Python, tagged with its meeting.
@@ -124,7 +127,7 @@ fn summary(s: &Meetings) -> El {
             .child(action("Générer…", "generate", true))
             .child(action("Enregistrer les corrections", "save_summary", false))
             .child(action("Copier pour Outlook", "copy", false))
-            .child(action("Exporter HTML…", "export", false))
+            .child(crate::dialogs::export_button())
             .child(action("Traduire le CR…", "translate", false)))
         .child(editor.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0))
 }
@@ -140,7 +143,7 @@ pub fn view(s: &Meetings, _: &mut Cx<Meetings>) -> El {
     let record = if s.state.recording { "Arrêter l’enregistrement" } else { "Enregistrer une réunion" };
     let toolbar = row().w_full().px(16.0).pt(14.0).pb(10.0).gap(8.0).center_y()
         .child(action(record, "record", true))
-        .child(action("Importer une réunion…", "import", false))
+        .child(crate::dialogs::import_button(&s.state.import_types))
         .child(action("Reprendre la transcription", "resume", false))
         .child(action("Annuler le traitement", "cancel", false))
         .child(el().grow(1.0))
@@ -169,10 +172,17 @@ pub fn view(s: &Meetings, _: &mut Cx<Meetings>) -> El {
     if s.state.recording {
         footer = footer.child(row().gap(20.0).pt(4.0).child(meter("Micro", level("microphone"))).child(meter("Son PC", level("system"))));
     }
+    // A dialog covers the body only: the toolbar (Stop recording) stays usable while it waits.
+    let middle = el().w_full().grow(1.0).min_h(0.0).child(body.w_full().h_full()).children(crate::dialogs::overlay(s));
     theme::glass_window(col().w_full().h_full())
         .child(toolbar)
-        .child(body.grow(1.0).min_h(0.0))
+        .child(middle)
         .child(footer)
+}
+
+fn with_dialog(s: &mut Meetings, dialog: crate::protocol::Dialog) {
+    s.state.dialog = Some(dialog);
+    s.draft.follow(s.state.dialog.as_ref());
 }
 
 fn sample() -> Meetings {
@@ -210,6 +220,36 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Meetings))] = &[
         s.state.levels = [("microphone".to_string(), 62.0), ("system".to_string(), 35.0)].into_iter().collect();
     }),
     ("meetings-empty", |s| *s = Meetings::default()),
+    ("meetings-preflight", |s| {
+        *s = sample();
+        with_dialog(s, crate::protocol::Dialog {
+            id: "p".into(), kind: "preflight".into(), title: "Enregistrer une réunion".into(),
+            microphones: vec!["".into(), "Micro (Shure MV7)".into(), "Micro du casque".into()],
+            outputs: vec!["".into(), "Casque (Teams)".into()], microphone: "Micro (Shure MV7)".into(),
+            status: "182.4 Go disponibles · C:\\Users\\me\\AppData\\Local\\Nova\\meetings".into(),
+            text: "Le son de la sortie choisie et le micro seront enregistrés séparément. Le bouton Muet de Teams ne coupe pas le micro de Nova.".into(),
+            live_minutes: true, ..Default::default()
+        });
+    }),
+    ("meetings-approve", |s| {
+        *s = sample();
+        with_dialog(s, crate::protocol::Dialog {
+            id: "a".into(), kind: "approve".into(), title: "Confirmer la requête de compte rendu".into(),
+            text: "Destination : http://localhost:11434/v1\nModèle : qwen3.5:4b\nLe CR sera rédigé dans la langue dominante de la transcription.".into(),
+            body: "{\"title\": \"Point hebdo produit\", \"transcript\": \"[s1] 3.0s Alex: Bonjour à tous, on commence par le point sur la nouvelle interface.\"}".into(),
+            stop: "Arrêter la préparation du CR".into(), ..Default::default()
+        });
+    }),
+    ("meetings-edit", |s| {
+        *s = sample();
+        with_dialog(s, crate::protocol::Dialog {
+            id: "e".into(), kind: "edit".into(), title: "Corriger le passage".into(),
+            text: "La pastille est prête, il reste la fenêtre des réunions et le build.".into(),
+            speakers: vec![crate::protocol::Choice { key: "S1".into(), label: "Alex — S1".into() },
+                           crate::protocol::Choice { key: "S2".into(), label: "Camille — S2".into() }],
+            speaker: "S2".into(), ..Default::default()
+        });
+    }),
 ];
 
 #[cfg(test)]

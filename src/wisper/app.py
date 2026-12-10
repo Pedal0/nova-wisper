@@ -150,6 +150,7 @@ def main() -> int:
         schedule_ui=schedule_tk,
         data_path=_root() / "notes.json",
         publish=(lambda items, open_: ui.send("notes", items=items, open=open_)) if ui else None,
+        notify=(lambda text: overlay.flash(text, duration_ms=6000)) if ui else None,
     )
     launcher = AppLauncher(
         schedule_ui=schedule_tk,
@@ -312,9 +313,13 @@ def main() -> int:
                     logger.exception("Could not finalize Nova shutdown")
                     def failed(error=exc):
                         nonlocal quitting
-                        from tkinter import messagebox
                         quitting = False
-                        messagebox.showerror("Fermeture de Nova", f"Finalisation impossible : {error}\nRéessayer Quitter après avoir vérifié le disque.", parent=tk_root)
+                        text = f"Finalisation impossible : {error}. Réessayer Quitter après avoir vérifié le disque."
+                        if ui:
+                            overlay.flash(text, duration_ms=8000)
+                            return
+                        from tkinter import messagebox
+                        messagebox.showerror("Fermeture de Nova", text, parent=tk_root)
                     schedule_tk(failed)
             threading.Thread(target=finish, daemon=False).start()
         schedule_tk(begin)

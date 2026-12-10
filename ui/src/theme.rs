@@ -27,6 +27,9 @@ colors! {
     // Windows as glass (Alex's references): a smoky tint over Windows' live blur, lighter glass cards with a
     // top-lit rim, dark translucent fields; text and the one action colour keep PR #8's palette.
     window_tint = 0x0d0d12, 0.45;
+    // A meeting dialog: a darker glass card over a dimmed body, so its text reads over any content.
+    dialog_card = 0x17171d, 0.94;
+    scrim = 0x000000, 0.45;
     ground = 0x000000, 0.28;
     panel = 0xffffff, 0.06;
     panel_hover = 0xffffff, 0.11;

@@ -157,6 +157,44 @@ pub struct MeetingsState {
     pub readonly: bool,
     pub segments: Option<Vec<Segment>>,
     pub summary: Option<String>,
+    /// The dialog on top of meetings.py's stack, drawn as a card over the window; Python checks every answer.
+    pub dialog: Option<Dialog>,
+    /// File extensions (no dot) the import accepts, for the native file dialog.
+    pub import_types: Vec<String>,
+}
+
+/// One meeting dialog; `kind` says which fields matter (message, confirm, name, preflight, edit, translate,
+/// approve, translation).
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default)]
+pub struct Dialog {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    pub text: String,
+    pub body: String,
+    pub ok: String,
+    pub danger: bool,
+    pub stop: String,
+    pub name: String,
+    pub microphones: Vec<String>,
+    pub outputs: Vec<String>,
+    pub microphone: String,
+    pub output: String,
+    pub status: String,
+    pub live_minutes: bool,
+    pub speakers: Vec<Choice>,
+    pub speaker: String,
+    pub duplicate: bool,
+    pub languages: Vec<String>,
+    pub last: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub key: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -218,6 +256,15 @@ pub enum Out {
     /// A button: record, import, delete, resume, cancel, listen, edit, name, generate, save_summary, copy, export, translate, hide.
     #[serde(rename = "meeting.action")]
     MeetingAction { id: String },
+    /// A dialog's answer, by the dialog's id; its fields depend on the dialog's kind.
+    #[serde(rename = "meeting.dialog")]
+    MeetingDialog { id: String, answer: serde_json::Value },
+    /// A file picked in the native import dialog.
+    #[serde(rename = "meeting.import")]
+    MeetingImport { path: String },
+    /// A destination picked in the native save dialog for the minutes' HTML.
+    #[serde(rename = "meeting.export")]
+    MeetingExport { path: String },
 }
 
 /// A line Nova sent, or `None` for anything unreadable: a bad line is skipped, never fatal.

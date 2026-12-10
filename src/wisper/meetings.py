@@ -19,6 +19,11 @@ from wisper.meeting_summary import follow_minutes, minutes_html, minutes_text, t
 from wisper.windows_ui import text_area, window
 
 
+PREFLIGHT_NOTICE = ("Le son de la sortie choisie et le micro seront enregistrés séparément. "
+                    "Le bouton Muet de Teams ne coupe pas le micro de Nova. Avec des haut-parleurs, un écho peut être capturé.\n"
+                    "Transcription locale par lots de 10 secondes pendant l’enregistrement. Le casque réduit les doublons.")
+
+
 class _Var:
     """tk.StringVar's get/set without a Tk display."""
     def __init__(self, value=""):
@@ -152,6 +157,7 @@ class MeetingManager:
         self.get_config, self.resources, self.on_change = get_config, resources, on_change
         # Set when Rune draws the main window: the widgets below become stand-ins and their state is published.
         self.publish, self._published, self._sent = publish, None, (None, None)
+        self._dialogs, self._import_types = [], []
         self.win = self.preflight = None
         self.recorder = self.probe = self.process = None
         self.active_folder = self.selected = None
@@ -188,7 +194,29 @@ class MeetingManager:
 
     def _error(self, exc):
         self.status.set(str(exc))
+        if self.publish:
+            self._ask({"kind": "message", "title": "Nova Réunions", "text": str(exc)})
+            return
         messagebox.showerror("Nova Réunions", str(exc), parent=self._parent())
+
+    # Rune draws the dialogs as cards in the Réunions window; Python keeps every check and decision.
+    def _ask(self, dialog, on_answer=lambda answer: None):
+        """Queues a dialog for the Rune window and shows it. `on_answer` returns True to keep the dialog open."""
+        dialog = dict(dialog, id=uuid.uuid4().hex[:8])
+        self._dialogs.append((dialog, on_answer))
+        self._open()
+        return dialog
+
+    def _answer(self, dialog_id, answer):
+        for index, (dialog, on_answer) in enumerate(self._dialogs):
+            if dialog["id"] == dialog_id:
+                if not on_answer(answer):
+                    self._dismiss(dialog_id)
+                return
+
+    def _dismiss(self, dialog_id):
+        self._dialogs = [entry for entry in self._dialogs if entry[0]["id"] != dialog_id]
+        self._publish()
 
     def _parent(self):
         """The dialogs' parent: the tkinter window, else the hidden Tk root."""
@@ -216,6 +244,9 @@ class MeetingManager:
             "items": [{"id": iid, "title": values[0], "state": values[1]} for iid, values in self.list.rows.items()],
             "selected": first(self.list), "segment": first(self.segments), "tab": self.book.tab,
             "summary_rev": self.summary.rev, "readonly": self.summary.readonly,
+            # A copy: dialogs change in place (the preflight's levels), and the change must show as one.
+            "dialog": dict(self._dialogs[-1][0]) if self._dialogs else None,  # the newest on top, as a stack
+            "import_types": self._import_types,
         }
         message = dict(state, open=open_)
         if open_ or self._sent[0] != self.segments.version:
@@ -242,6 +273,12 @@ class MeetingManager:
             if self.selected and event.get("id") == self.selected.name and not self.summary.readonly:
                 self.summary.typed(event.get("text", ""))
                 self._summary_modified()
+        elif kind == "meeting.dialog":
+            self._answer(event.get("id"), event.get("answer") or {})
+        elif kind == "meeting.import" and event.get("path"):
+            self._import(event["path"])
+        elif kind == "meeting.export" and event.get("path"):
+            self._export(event["path"])
         elif kind == "meeting.action":
             actions = {"record": lambda: self._stop_recording() if self.recording else self._preflight(),
                        "import": self._import, "delete": self._delete, "resume": self._resume, "cancel": self._cancel,
@@ -286,6 +323,8 @@ class MeetingManager:
                 self.list, self.segments, self.summary, self.book = _Tree(), _Tree(), _Text(), _Book()
                 self.record_button, self.import_button = _Button(), _Button()
                 self.meters = {"microphone": {}, "system": {}}
+                from wisper.meeting_import import MEDIA_FORMATS, TEXT_FORMATS
+                self._import_types = sorted(suffix.lstrip(".") for suffix in TEXT_FORMATS | MEDIA_FORMATS)
             self.win.deiconify()
             self._refresh_list()
             self._publish(open_=True)
@@ -374,6 +413,9 @@ class MeetingManager:
     def _hide(self):
         if self._summary_dirty:
             self._save_summary()
+        # Closing the window answers its dialogs as cancelled: an unseen API request is refused, never sent.
+        for dialog, _ in list(self._dialogs):
+            self._answer(dialog["id"], {"action": "cancel"})
         self.win.withdraw()
 
     def _refresh_list(self):
@@ -456,12 +498,15 @@ class MeetingManager:
             self.status.set(data.get("error") or " · ".join(data.get("warnings", [])) or
                             ("Compte rendu à actualiser après correction." if data.get("summary_stale") and data.get("summary_text") else data.get("progress", "Réunion enregistrée")))
 
-    def _import(self):
+    def _import(self, path=None):
         if self.busy or self.probe or self._closing.is_set():
             return
         from wisper.meeting_import import FILE_TYPES, import_meeting
-        path = filedialog.askopenfilename(parent=self._parent(), title="Importer une transcription ou un enregistrement de réunion",
-                                          filetypes=FILE_TYPES)
+        if path is None:
+            if self.publish:
+                return  # Rune opens the native file dialog itself and sends meeting.import with the path
+            path = filedialog.askopenfilename(parent=self._parent(), title="Importer une transcription ou un enregistrement de réunion",
+                                              filetypes=FILE_TYPES)
         if not path or self.busy or self.probe or self._closing.is_set():
             return
         self.save_pending()
@@ -498,9 +543,74 @@ class MeetingManager:
             self.on_change()
         self._background(job, done, failed)
 
+    def _preflight_rune(self):
+        """The consent dialog in Rune: the same devices, level test and gates as the tkinter one, checked here."""
+        if any(dialog["kind"] == "preflight" for dialog, _ in self._dialogs):
+            self._open()
+            return
+        cfg = self.get_config()
+        probe_cancel = threading.Event()
+        def set_status(text):
+            dialog["status"] = text
+            self._publish()
+        def loaded(result):
+            mics, outputs = result
+            dialog["microphones"] = [""] + [d["name"] for d in mics]
+            dialog["outputs"] = [""] + [d["name"] for d in outputs]
+            self.directory().mkdir(parents=True, exist_ok=True)
+            set_status(f"{shutil.disk_usage(self.directory()).free / 2**30:.1f} Go disponibles · " + str(self.directory()))
+        def probe(microphone, output):
+            probe_cancel.clear()
+            recorder = self.probe = MeetingRecorder(None, microphone, output)
+            def update():
+                if self.probe is recorder:
+                    set_status(f"Micro : {recorder.levels['microphone'] * 100:.1f} % · Son PC : {recorder.levels['system'] * 100:.1f} %")
+            def job():
+                try:
+                    self.resources(True)
+                    if not probe_cancel.is_set() and not self._closing.is_set():
+                        recorder.start()
+                        until = time.monotonic() + 5
+                        while not probe_cancel.wait(.15) and not self._closing.is_set() and time.monotonic() < until:
+                            self.schedule(update)
+                finally:
+                    recorder.stop()
+                    self.resources(False)
+                    self.probe = None
+            self._background(job, lambda value: set_status(dialog["status"] + " · Test terminé"))
+        def answer(a):
+            action = a.get("action")
+            if action == "probe":
+                if not self.probe:
+                    probe(a.get("microphone", ""), a.get("output", ""))
+                return True
+            if action == "start":
+                if self.probe:
+                    set_status("Attendre la fin du test des niveaux avant de démarrer.")
+                    return True
+                if a.get("informed") is not True:
+                    set_status("Informer les participants, puis cocher la case avant de démarrer.")
+                    return True
+                probe_cancel.set()
+                self._start_recording(a.get("title", ""), a.get("microphone", ""), a.get("output", ""),
+                                      live_minutes=a.get("live_minutes") is True)
+                return False
+            probe_cancel.set()
+            return False
+        dialog = self._ask({"kind": "preflight", "title": "Enregistrer une réunion",
+                            "microphones": [cfg.meeting_microphone], "outputs": [cfg.meeting_output],
+                            "microphone": cfg.meeting_microphone, "output": cfg.meeting_output,
+                            "status": "Recherche des périphériques…", "text": PREFLIGHT_NOTICE,
+                            "live_minutes": bool(cfg.summary_base_url and cfg.summary_model)}, answer)
+        self._background(devices, loaded)
+
     def _preflight(self):
         if self.busy:
             self._open()
+            return
+        if self.publish:
+            if not self.probe:
+                self._preflight_rune()
             return
         if self.preflight and self.preflight.winfo_exists():
             self.preflight.lift()
@@ -524,9 +634,7 @@ class MeetingManager:
             fields.append(widget)
         status = tk.StringVar(value="Recherche des périphériques…")
         ttk.Label(form, textvariable=status, wraplength=650).grid(row=3, column=0, columnspan=2, sticky="w", pady=12)
-        ttk.Label(form, text="Le son de la sortie choisie et le micro seront enregistrés séparément. "
-                  "Le bouton Muet de Teams ne coupe pas le micro de Nova. Avec des haut-parleurs, un écho peut être capturé.\n"
-                   "Transcription locale par lots de 10 secondes pendant l’enregistrement. Le casque réduit les doublons.", wraplength=660).grid(row=4, column=0, columnspan=2, sticky="w", pady=12)
+        ttk.Label(form, text=PREFLIGHT_NOTICE, wraplength=660).grid(row=4, column=0, columnspan=2, sticky="w", pady=12)
         informed = tk.BooleanVar(value=False)
         ttk.Checkbutton(form, text="Les participants sont informés de l’enregistrement.", variable=informed).grid(row=5, column=0, columnspan=2, sticky="w", pady=12)
         live_minutes = tk.BooleanVar(value=bool(cfg.summary_base_url and cfg.summary_model))
@@ -759,7 +867,10 @@ class MeetingManager:
 
     def _editable(self):
         if self.busy and self.selected == self.active_folder:
-            messagebox.showinfo("Traitement en cours", "Attendre la fin ou annuler le traitement avant de corriger.", parent=self._parent())
+            if self.publish:
+                self._ask({"kind": "message", "title": "Traitement en cours", "text": "Attendre la fin ou annuler le traitement avant de corriger."})
+            else:
+                messagebox.showinfo("Traitement en cours", "Attendre la fin ou annuler le traitement avant de corriger.", parent=self._parent())
             return False
         return self.selected is not None
 
@@ -788,6 +899,9 @@ class MeetingManager:
             self._error(exc)
             return
         folder = self.selected
+        if self.publish:
+            self._edit_rune(folder, data, segment)
+            return
         win = window("Corriger le passage", "740x500")
         self._attach(win)
         win.grab_set()
@@ -836,8 +950,85 @@ class MeetingManager:
             self._refresh_selected()
         ttk.Button(form, text="Enregistrer", command=save).pack(anchor="e")
 
+    def _edit_rune(self, folder, data, segment):
+        """Correct or reassign a passage in Rune, saved as the tkinter dialog saves it."""
+        def answer(a):
+            if a.get("action") != "save" or (self.busy and folder == self.active_folder):
+                return False
+            try:
+                key, new_name = a.get("speaker"), (a.get("new_speaker") or "").strip()
+                if new_name:
+                    key = "manual_" + uuid.uuid4().hex[:8]
+                    data["speakers"][key] = {"name": new_name, "embeddings": []}
+                if key not in data["speakers"]:
+                    return True
+                current = read_meeting(folder / "meeting.json")
+                current["speakers"].setdefault(key, data["speakers"][key])
+                if a.get("merge") is True and key != segment["speaker"]:
+                    for other in current["segments"]:
+                        if other["speaker"] == segment["speaker"] and other["id"] != segment["id"]:
+                            edit_segment(current, other["id"], other["text"], key)
+                edit_segment(current, segment["id"], a.get("text", segment["text"]), key)
+                if segment.get("duplicate_of") and a.get("include") is True:
+                    edited = next(s for s in current["segments"] if s["id"] == segment["id"])
+                    edited["include_duplicate"] = True
+                    edited.pop("duplicate_of", None)
+                write_json(folder / "meeting.json", current)
+                self._refresh_selected()
+            except (ValueError, OSError) as exc:
+                self._error(exc)
+            return False
+        speakers = [{"key": key, "label": value["name"] + " — " + key} for key, value in data["speakers"].items()]
+        self._ask({"kind": "edit", "title": "Corriger le passage", "text": segment["text"], "speakers": speakers,
+                   "speaker": segment["speaker"], "duplicate": bool(segment.get("duplicate_of"))}, answer)
+
+    def _name_rune(self):
+        """Name a speaker in Rune, then offer to remember the voice, as the tkinter dialogs do."""
+        try:
+            data, segment = self._selected_segment()
+        except ValueError as exc:
+            self._error(exc)
+            return
+        folder, speaker = self.selected, data["speakers"][segment["speaker"]]
+        def finish():
+            data["summary_stale"] = True
+            write_json(folder / "meeting.json", data)
+            self._refresh_selected()
+        def remember(answer, name, vectors):
+            try:
+                if answer.get("ok") is True:
+                    # A corrected identification must never poison the previously matched profile.
+                    previous = VoiceProfiles().load().get(speaker.get("profile_id"), {})
+                    key = speaker.get("profile_id") if previous.get("name") == name else None
+                    speaker["profile_id"] = VoiceProfiles().remember(name, vectors, EMBEDDING_MODEL, key)
+                finish()
+            except (ValueError, OSError) as exc:
+                self._error(exc)
+            return False
+        def named(answer):
+            name = (answer.get("name") or "").strip()
+            if not name:
+                return False
+            try:
+                speaker["name"] = name
+                vectors = enrollment_vectors(data, segment["speaker"])
+                if vectors:
+                    self._ask({"kind": "confirm", "title": "Mémoriser la voix", "ok": "Mémoriser",
+                               "text": "Reconnaître cette voix lors des prochaines réunions sur ce PC ?"},
+                              lambda b: remember(b, name, vectors))
+                else:
+                    finish()
+            except (ValueError, OSError) as exc:
+                self._error(exc)
+            return False
+        self._ask({"kind": "name", "title": "Nommer l’intervenant", "text": "Nom pour tous ses passages dans cette réunion",
+                   "name": speaker["name"]}, named)
+
     def _name_speaker(self):
         if not self._editable():
+            return
+        if self.publish:
+            self._name_rune()
             return
         try:
             data, segment = self._selected_segment()
@@ -878,8 +1069,22 @@ class MeetingManager:
             self._error(exc)
             return
         folder = self.selected
-        if data.get("summary_text") and not messagebox.askyesno("Régénérer", "Remplacer le compte rendu et ses corrections par une nouvelle synthèse ?", parent=self._parent()):
-            return
+        if data.get("summary_text"):
+            question = ("Régénérer", "Remplacer le compte rendu et ses corrections par une nouvelle synthèse ?")
+            if self.publish:
+                def regenerate(answer):
+                    if answer.get("ok") is True:
+                        self._generate_from(folder, config, key)
+                    return False
+                self._ask({"kind": "confirm", "title": question[0], "text": question[1], "ok": "Remplacer", "danger": True}, regenerate)
+                return
+            if not messagebox.askyesno(*question, parent=self._parent()):
+                return
+        self._generate_from(folder, config, key)
+
+    def _generate_from(self, folder, config, key):
+        if self.summary_folder or self._closing.is_set():
+            return  # another preparation started while the replacement was being confirmed
         self.busy, self.active_folder = True, folder
         self.summary_folder = folder
         self._refresh_selected()
@@ -920,20 +1125,30 @@ class MeetingManager:
     def _approve_minutes(self, config, payload, *, translation=False):
         completed = threading.Event()
         accepted = [False]
+        shown = {}
         def prompt():
             if self._closing.is_set() or self.cancel.is_set():
                 completed.set()
                 return
-            dialog = window("Confirmer la traduction" if translation else "Confirmer la requête de compte rendu", "850x600")
-            self._attach(dialog)
-            # Keep Stop recording accessible while an API request awaits review.
+            title = "Confirmer la traduction" if translation else "Confirmer la requête de compte rendu"
             purpose = ("La traduction demandée sera sauvegardée séparément du CR original.\n" if translation else
                        "Le CR sera rédigé dans la langue dominante de la transcription.\n")
-            ttk.Label(dialog, text=f"Destination : {config.summary_base_url}\nModèle : {config.summary_model}\n"
-                      + purpose +
-                      "Relire la section ou la synthèse à envoyer. L’audio et les empreintes vocales restent locaux. "
-                      + ("L’enregistrement et la transcription continuent pendant cette confirmation." if not translation else ""),
-                      wraplength=780).pack(padx=16, pady=16)
+            text = (f"Destination : {config.summary_base_url}\nModèle : {config.summary_model}\n" + purpose +
+                    "Relire la section ou la synthèse à envoyer. L’audio et les empreintes vocales restent locaux. "
+                    + ("L’enregistrement et la transcription continuent pendant cette confirmation." if not translation else ""))
+            if self.publish:
+                def answer(a):
+                    accepted[0] = a.get("send") is True  # anything but an explicit Envoyer refuses
+                    completed.set()
+                    return False
+                shown["id"] = self._ask({"kind": "approve", "title": title, "text": text, "body": payload,
+                                         "stop": "Annuler la traduction" if translation else "Arrêter la préparation du CR"},
+                                        answer)["id"]
+                return
+            dialog = window(title, "850x600")
+            self._attach(dialog)
+            # Keep Stop recording accessible while an API request awaits review.
+            ttk.Label(dialog, text=text, wraplength=780).pack(padx=16, pady=16)
             preview = text_area(dialog)
             preview.insert("1.0", payload)
             preview.configure(state="disabled")
@@ -957,6 +1172,8 @@ class MeetingManager:
         while not completed.wait(.1):
             if self.cancel.is_set() or self._closing.is_set():
                 completed.set()
+                if shown:
+                    self.schedule(lambda: self._dismiss(shown["id"]))
                 return False
         return accepted[0]
 
@@ -969,6 +1186,9 @@ class MeetingManager:
             self._error("Terminer le compte rendu avant de demander une traduction.")
             return
         folder = self.selected
+        if self.publish:
+            self._translate_rune(folder, data)
+            return
         win = window("Traduire le compte rendu", "720x480")
         self._attach(win)
         win.grab_set()
@@ -997,6 +1217,24 @@ class MeetingManager:
             win.destroy()
             self._start_translation(folder, language)
         ttk.Button(form, text="Préparer la traduction…", command=start).pack(anchor="e", pady=16)
+
+    def _translate_rune(self, folder, data):
+        saved = data.get("translation")
+        def answer(a):
+            action = a.get("action")
+            if action == "start":
+                language = (a.get("target") or "").strip()
+                if not language:
+                    return True
+                self._start_translation(folder, language)
+            elif action == "reopen" and saved:
+                self._show_translation(saved, stale=saved["source_text"] != data["summary_text"])
+            return False
+        self._ask({"kind": "translate", "title": "Traduire le compte rendu",
+                   "text": "La traduction sera un document séparé. L’original restera disponible.\n"
+                           "Chaque requête API sera présentée avant envoi.",
+                   "languages": ["English", "Français", "Deutsch", "Español", "Italiano", "Português"],
+                   "last": saved["target"] if saved else None}, answer)
 
     def _start_translation(self, folder, target):
         if self.busy or self.probe or self._closing.is_set():
@@ -1045,7 +1283,29 @@ class MeetingManager:
                 self._error(exc)
         self._background(job, done, failed, wait_on_close=False)
 
+    def _show_translation_rune(self, result, stale):
+        def answer(a):
+            try:
+                if a.get("action") == "copy":
+                    from wisper.html_clipboard import copy_html
+                    copy_html(minutes_html(result["text"], result["labels"]), result["text"], self.tk_root.winfo_id())
+                    return True
+                if a.get("action") == "export" and a.get("path"):
+                    Path(a["path"]).write_text('<!doctype html><html><head><meta charset="utf-8"></head><body>' +
+                                               minutes_html(result["text"], result["labels"]) + "</body></html>", encoding="utf-8")
+                    return True
+            except (RuntimeError, OSError) as exc:
+                self._error(exc)
+                return True
+            return False
+        self._ask({"kind": "translation", "title": "Traduction — " + result["target"],
+                   "text": "Traduction d’une version antérieure du CR." if stale else "Traduction séparée du CR original.",
+                   "body": result["text"]}, answer)
+
     def _show_translation(self, result, stale=False):
+        if self.publish:
+            self._show_translation_rune(result, stale)
+            return
         win = window("Traduction — " + result["target"], "900x650")
         self._attach(win)
         win.protocol("WM_DELETE_WINDOW", win.destroy)
@@ -1100,10 +1360,13 @@ class MeetingManager:
             except (RuntimeError, OSError) as exc:
                 self._error(exc)
 
-    def _export(self):
+    def _export(self, path=None):
         text = self.summary.get("1.0", "end-1c").strip()
         if text:
-            path = filedialog.asksaveasfilename(parent=self._parent(), defaultextension=".html", filetypes=[("Mail HTML", "*.html")])
+            if path is None:
+                if self.publish:
+                    return  # Rune opens the native save dialog itself and sends meeting.export with the path
+                path = filedialog.asksaveasfilename(parent=self._parent(), defaultextension=".html", filetypes=[("Mail HTML", "*.html")])
             if path:
                 try:
                     self._save_summary()
@@ -1115,20 +1378,32 @@ class MeetingManager:
     def _delete(self):
         if not self._editable():
             return
-        if messagebox.askyesno("Supprimer la réunion", "Supprimer cette réunion, ses pistes audio et son compte rendu ?", parent=self._parent()):
-            try:
-                delete_meeting(self.selected)
-            except OSError as exc:
-                self._error(exc)
-                return
-            if self.active_folder == self.selected:
-                self.active_folder = None
+        folder = self.selected
+        question = ("Supprimer la réunion", "Supprimer cette réunion, ses pistes audio et son compte rendu ?")
+        if self.publish:
+            def answer(a):
+                if a.get("ok") is True and not (self.busy and folder == self.active_folder):
+                    self._delete_now(folder)
+                return False
+            self._ask({"kind": "confirm", "title": question[0], "text": question[1], "ok": "Supprimer", "danger": True}, answer)
+        elif messagebox.askyesno(*question, parent=self._parent()):
+            self._delete_now(folder)
+
+    def _delete_now(self, folder):
+        try:
+            delete_meeting(folder)
+        except OSError as exc:
+            self._error(exc)
+            return
+        if self.active_folder == folder:
+            self.active_folder = None
+        if self.selected == folder:
             self.selected = None
             self._summary_dirty = False
             self.segments.delete(*self.segments.get_children())
             self.summary.delete("1.0", "end")
             self.summary.edit_modified(False)
-            self._refresh_list()
+        self._refresh_list()
 
     def close(self):
         """Called from the shutdown worker, before destroying the Tk event loop."""

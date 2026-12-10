@@ -46,6 +46,39 @@ def test_switching_meetings_clears_summary_undo(root, tmp_path):
         manager.close()
 
 
+def test_meeting_list_skips_unchanged_rows_but_detects_updates_and_invalid_files(root, tmp_path, monkeypatch):
+    manager = MeetingManager(lambda fn: root.after(0, fn), root, tmp_path, Config, lambda active: None)
+    manager._open()
+    folder = create_meeting(manager.directory())
+    manager._refresh_list()
+    original = manager.list.item
+    writes = []
+    def item(*args, **kwargs):
+        if "values" in kwargs:
+            writes.append(kwargs["values"])
+        return original(*args, **kwargs)
+    monkeypatch.setattr(manager.list, "item", item)
+    try:
+        manager._refresh_list()
+        assert writes == []
+
+        path = folder / "meeting.json"
+        data = read_json(path)
+        data.update(title="Réunion corrigée", state="ready")
+        write_json(path, data)
+        manager._refresh_list()
+        assert writes == [("Réunion corrigée", "Prête")]
+
+        path.write_text("document invalide", encoding="utf-8")
+        manager._refresh_list()
+        assert folder.name not in manager.list.get_children()
+        write_json(path, data)
+        manager._refresh_list()
+        assert original(folder.name, "values") == ("Réunion corrigée", "Prête")
+    finally:
+        manager.close()
+
+
 def test_level_probe_never_acquires_resources_on_tk_thread(root, tmp_path, monkeypatch):
     manager = MeetingManager(lambda fn: root.after(0, fn), root, tmp_path, Config, lambda active: None)
     jobs, calls = [], []

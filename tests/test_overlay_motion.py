@@ -181,6 +181,111 @@ def test_primary_work_area_position_is_bottom_center_above_taskbar(monkeypatch):
     assert ui._screen_bottom_center(400, 120) == (600, 740)
 
 
+def test_compact_hud_keeps_text_and_wave_without_dashboard_chrome(hud):
+    assert (hud._width, hud._height) == (380, 90)
+    assert len(hud._canvas.find_all()) == 8  # surface, five bars, state, transcript
+    hud.show()
+    hud._root.update()
+    hud.update("Des mots provisoires")
+    hud._root.update()
+    assert hud._canvas.itemcget(hud._status_id, "text") == "Aperçu provisoire"
+
+
+def test_spectral_halo_lives_outside_dark_opaque_glass():
+    body, halo = ui._pill_layers(380, 90, 356, 66)
+    assert body.getpixel((8, 45))[3] == 0  # Tk must show the chroma key, not dark premultiplied pixels.
+    assert body.getpixel((371, 45))[3] == 0
+    assert body.getpixel((190, 45))[3] == 255 and max(body.getpixel((190, 45))[:3]) < 55
+    assert 0 < halo.getpixel((8, 45))[3] < 255 and halo.getpixel((8, 45))[2] > halo.getpixel((8, 45))[0]
+    assert 0 < halo.getpixel((371, 45))[3] < 255 and halo.getpixel((371, 45))[0] > halo.getpixel((371, 45))[2]
+    assert body.getpixel((12, 45))[1] > body.getpixel((12, 45))[0] * 2  # Saturated rim, not gray.
+
+
+def test_rim_and_halo_colors_travel_around_the_pill():
+    first, glow = ui._pill_layers(380, 90, 356, 66)
+    moved, moved_glow = ui._pill_layers(380, 90, 356, 66, phase=.25)
+    assert first.getpixel((190, 12)) != moved.getpixel((190, 12))
+    assert first.getpixel((190, 77)) != moved.getpixel((190, 77))
+    assert glow.getpixel((190, 5)) != moved_glow.getpixel((190, 5))
+    assert first.getpixel((190, 12)) == ui._pill_layers(380, 90, 356, 66, phase=1)[0].getpixel((190, 12))
+
+
+def test_halo_is_behind_tk_click_through_and_closes_with_it(hud, clock):
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    user.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    user.GetAncestor.restype = wintypes.HWND
+    user.WindowFromPoint.argtypes = [wintypes.POINT]
+    user.WindowFromPoint.restype = wintypes.HWND
+    user.IsWindowVisible.argtypes = [wintypes.HWND]
+    user.IsWindowVisible.restype = wintypes.BOOL
+    user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    halo = hud._halo._hwnd
+    show(hud)
+    clock(.3)
+    hud._root.update()
+    tk_root = user.GetAncestor(hud._root.winfo_id(), 2)
+    assert user.IsWindowVisible(halo)
+    windows = []
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        windows.append(hwnd)
+        return True
+    user.EnumWindows(visit, 0)
+    assert windows.index(tk_root) < windows.index(halo)  # Front to back.
+    pill_rect, halo_rect = wintypes.RECT(), wintypes.RECT()
+    user.GetWindowRect(tk_root, ctypes.byref(pill_rect))
+    user.GetWindowRect(halo, ctypes.byref(halo_rect))
+    assert (pill_rect.left, pill_rect.top, pill_rect.right, pill_rect.bottom) == (
+        halo_rect.left, halo_rect.top, halo_rect.right, halo_rect.bottom)
+    outside = user.WindowFromPoint(wintypes.POINT(hud._base_x + 7, hud._base_y + 45))
+    assert user.GetAncestor(outside, 2) != halo
+    hud._visible = False
+    clock(.2)
+    assert not user.IsWindowVisible(halo)
+    hud._root.destroy()
+    assert not user.IsWindow(halo)
+
+
+def test_halo_moves_by_precomputed_frames_without_rerendering(hud, clock):
+    show(hud)
+    clock(.3)
+    first = hud._canvas.itemcget(hud._pill_img_id, "image")
+    clock(.3)
+    assert hud._canvas.itemcget(hud._pill_img_id, "image") != first
+    assert len(hud._ambient_frames) == ui._AMBIENT_FRAMES
+
+
+def test_unavailable_halo_keeps_tk_capsule_without_glow_buffers(monkeypatch):
+    def unavailable(*args):
+        raise OSError("Layered windows unavailable")
+    monkeypatch.setattr(ui, "HaloWindow", unavailable)
+    monkeypatch.setattr(ui, "_reduced_motion", lambda: True)
+    value = ui.OverlayHUD()
+    try:
+        value.create_window()
+    except Exception as exc:
+        pytest.skip(f"Tk unavailable: {exc}")
+    try:
+        value.show()
+        value._root.update()
+        assert value._halo is None and not value._morph_glows and not value._ambient_glows
+        assert value._root.wm_attributes("-alpha") == 1
+        assert value._canvas.itemcget(value._status_id, "text") == "Écoute"
+    finally:
+        value._root.destroy()
+
+
+def test_failed_halo_update_releases_unused_glow_buffers(hud, monkeypatch):
+    def fail(*args):
+        raise OSError("Layered window update failed")
+    monkeypatch.setattr(hud._halo, "update", fail)
+    show(hud)
+    assert hud._halo is None and not hud._morph_glows and not hud._ambient_glows
+    assert hud._root.state() == "normal"
+
+
 def test_reduced_motion_skips_stage_delays_but_keeps_confirmation(hud, monkeypatch):
     monkeypatch.setattr(ui, "_reduced_motion", lambda: True)
     hud.show()
@@ -201,10 +306,12 @@ def test_reduced_motion_shows_text_immediately_without_animation_timers(hud, mon
     hud._start_type("Transcription disponible")
     assert hud._current_text == "Transcription disponible"
     assert hud._root.wm_attributes("-alpha") == 1
+    assert ctypes.windll.user32.IsWindowVisible(hud._halo._hwnd)
     assert hud._tick_after is None and not hud._timer_active
     hud._visible = False
     hud._ensure_animation()
     assert hud._root.state() == "withdrawn"
+    assert not ctypes.windll.user32.IsWindowVisible(hud._halo._hwnd)
 
 
 def test_timer_precision_is_balanced_on_window_destruction(hud, monkeypatch):

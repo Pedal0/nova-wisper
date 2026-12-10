@@ -268,7 +268,7 @@ fallback_to_parakeet: true
 live_preview: true         # false: only decode at pauses and on release
 device: "cpu"               # "cpu" | "cuda"
 model_dir: "models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-overlay_width: 400          # HUD width in pixels (minimum 400 for staged transcription)
+overlay_width: 380          # HUD width in pixels (minimum 380 for staged transcription)
 inject_min_chars: 1         # minimum characters required to inject text
 log_level: "INFO"           # "DEBUG" | "INFO" | "WARNING"
 ```

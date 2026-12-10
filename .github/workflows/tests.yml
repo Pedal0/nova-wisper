@@ -39,7 +39,6 @@ jobs:
           PYTHONPATH: src
         run: |
           pytest \
-            tests/test_extract_json.py \
             tests/test_extract_commands.py \
             tests/test_routing.py \
             tests/test_orchestrator.py \

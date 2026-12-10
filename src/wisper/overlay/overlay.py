@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 from collections.abc import Callable
+import logging
 import math
 import time
 import tkinter as tk
@@ -10,26 +11,26 @@ from ctypes import wintypes
 
 from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
+from wisper.overlay.halo import HaloWindow, premultiplied_bgra
+
+logger = logging.getLogger(__name__)
+
 _CHROMA = "#010102"
 _CHROMA_RGB = (1, 1, 2)
-_TEXT_COLOR = "#f0f7ff"
-_MUTED = "#a8bed2"
-_COLORS = {"listening": "#82d8ec", "preview": "#98e2ee", "processing": "#c3b9ff",
-           "final": "#d4c0ff", "inserting": "#90e4d1", "inserted": "#a0edc0", "status": "#a9c9fa"}
+_TEXT_COLOR = "#f3f4f8"
+_COLORS = {"listening": "#bcd9ea", "preview": "#bcd9ea", "processing": "#d0c4e8",
+           "final": "#d3d8e8", "inserting": "#c4dfd9", "inserted": "#c4dfd9", "status": "#bbc4d5"}
 _LABELS = {"listening": "Écoute", "preview": "Aperçu provisoire", "processing": "Traitement",
            "final": "Texte final", "inserting": "Insertion", "inserted": "Terminé", "status": "Nova"}
-_CAPTIONS = {"listening": "Maintenez Ctrl droit pour dicter", "preview": "Transcription locale · provisoire",
-             "processing": "Finalisation locale en cours", "final": "Texte prêt pour l’application",
-             "inserting": "Insertion dans l’application…", "inserted": "Texte inséré dans l’application",
-             "status": "Information"}
 _PLACEHOLDERS = {"listening": "Je vous écoute…", "processing": "Finalisation de la dictée…"}
 _BAR_W, _BAR_G, _BAR_N = 3, 3, 5
-_PAD = 7
+_PAD = 12
 _FINAL_WAIT_MS, _INSERT_WAIT_MS, _DONE_WAIT_MS = 400, 280, 1100
 _FRAME_SEC = 1 / 60
 _ENTER_SEC, _EXIT_SEC = 0.28, 0.18
 _TEXT_SEC = 0.18
 _ANIM_FRAMES = 28             # pre-generated frames: drop → pill
+_AMBIENT_FRAMES = 32          # one slow circuit, pre-rendered; no PIL work per tick
 _BAR_FREQS  = [1.00, 1.35, 0.75, 1.60, 0.90]
 _BAR_PHASES = [0.00, 0.52, 1.15, 1.87, 2.44]
 
@@ -64,36 +65,54 @@ def _reduced_motion() -> bool:
     return False
 
 
-def _pill_body(w: int, h: int, shape_w: int, shape_h: int) -> Image.Image:
-    """Paint a dark, light-catching glass surface; no live desktop pixels are sampled."""
+def _pill_layers(w: int, h: int, shape_w: int, shape_h: int, phase: float = 0) -> tuple[Image.Image, Image.Image]:
+    """Opaque Tk capsule and separately composited translucent Win32 halo."""
     x1 = (w - shape_w) // 2
     x2 = x1 + shape_w
     y1 = (h - shape_h) // 2
     y2 = y1 + shape_h
-    radius = min(26, shape_w // 2, shape_h // 2)
-    base = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    shadow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle((x1, y1 + 3, x2, y2 + 3), radius, fill=(6, 12, 27, 135))
-    base.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(6)))
+    radius = min(34, shape_w // 2, shape_h // 2)
+    rim = Image.new("L", (w, h))
+    ImageDraw.Draw(rim).rounded_rectangle((x1, y1, x2 - 1, y2 - 1), radius, outline=255, width=2)
+    light = Image.new("RGBA", (w, h))
+    ld = ImageDraw.Draw(light)
+    stops = ((0.0, (56, 219, 255)), (.25, (195, 100, 255)), (.5, (255, 178, 84)),
+             (.75, (255, 106, 182)), (1.0, (56, 219, 255)))
+    for xx in range(w):
+        along = (xx - x1) / max(1, shape_w - 1) / 2
+        for top, bottom, pos in ((0, h // 2, along), (h // 2, h, 1 - along)):
+            pos = (pos + phase) % 1
+            for (start, lo), (end, hi) in zip(stops, stops[1:]):
+                if pos <= end:
+                    color = tuple(round(a + (b - a) * (pos - start) / (end - start)) for a, b in zip(lo, hi))
+                    break
+            ld.line((xx, top, xx, bottom - 1), fill=(*color, 255))
+    halo = light.copy()
+    halo.putalpha(rim.filter(ImageFilter.GaussianBlur(6)).point(lambda a: min(255, a * 2)))
 
+    base = Image.new("RGBA", (w, h))
     grad = Image.new("RGBA", (shape_w, shape_h), (0, 0, 0, 255))
     gd = ImageDraw.Draw(grad)
     for yy in range(shape_h):
         t = yy / max(shape_h - 1, 1)
-        gd.line(((0, yy), (shape_w, yy)), fill=(int(30 - 15*t), int(51 - 27*t), int(70 - 35*t), 255))
+        gd.line(((0, yy), (shape_w, yy)), fill=(int(27 - 14*t), int(30 - 16*t), int(42 - 20*t), 255))
     mask = Image.new("L", (shape_w, shape_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, shape_w - 1, shape_h - 1), radius, fill=255)
     grad.putalpha(mask)
     base.alpha_composite(grad, (x1, y1))
+    light.putalpha(rim.point(lambda a: a * 0.92))
+    base.alpha_composite(light)
 
     ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(ov)
-    od.rounded_rectangle((x1, y1, x2 - 1, y2 - 1), radius, outline=(168, 222, 246, 90), width=1)
     if shape_w > 120:
-        od.line((x1 + radius, y1 + 2, x1 + shape_w // 2, y1 + 2), fill=(223, 248, 255, 65), width=1)
-        od.line((x1 + radius, y2 - 3, x2 - radius, y2 - 3), fill=(86, 150, 177, 30), width=1)
+        od.line((x1 + radius, y1 + 2, x1 + shape_w // 2, y1 + 2), fill=(240, 244, 255, 43), width=1)
     base.alpha_composite(ov)
-    return base
+    # The Tk surface must have no semi-transparent pixels outside the capsule.
+    body_mask = Image.new("L", (w, h))
+    ImageDraw.Draw(body_mask).rounded_rectangle((x1, y1, x2 - 1, y2 - 1), radius, fill=255)
+    base.putalpha(body_mask)
+    return base, halo
 
 
 def _composite(img: Image.Image, w: int, h: int) -> ImageTk.PhotoImage:
@@ -102,15 +121,16 @@ def _composite(img: Image.Image, w: int, h: int) -> ImageTk.PhotoImage:
     return ImageTk.PhotoImage(Image.alpha_composite(bg, img).convert("RGB"))
 
 
-def _make_morph_frames(w: int, h: int) -> list[ImageTk.PhotoImage]:
+def _make_morph_frames(w: int, h: int) -> tuple[list[ImageTk.PhotoImage], list[bytes]]:
     """
     Pre-generates a centered drop expanding into the glass panel.
     """
     ph = h - 2 * _PAD
     pw = w - 2 * _PAD
-    drop = 54
+    drop = 50
 
     frames: list[ImageTk.PhotoImage] = []
+    halos: list[bytes] = []
     for i in range(_ANIM_FRAMES):
         t = i / max(_ANIM_FRAMES - 1, 1)
         # Smoothstep: eases in and out
@@ -118,10 +138,20 @@ def _make_morph_frames(w: int, h: int) -> list[ImageTk.PhotoImage]:
 
         shape_w = round(drop + ts * (pw - drop))
         shape_h = round(drop + ts * (ph - drop))
-        img = _pill_body(w, h, shape_w, shape_h)
-        frames.append(_composite(img, w, h))
+        body, halo = _pill_layers(w, h, shape_w, shape_h)
+        frames.append(_composite(body, w, h))
+        halos.append(premultiplied_bgra(halo))
 
-    return frames
+    return frames, halos
+
+
+def _make_ambient_frames(w: int, h: int) -> tuple[list[ImageTk.PhotoImage], list[bytes]]:
+    frames, halos = [], []
+    for i in range(_AMBIENT_FRAMES):
+        body, halo = _pill_layers(w, h, w - 2 * _PAD, h - 2 * _PAD, i / _AMBIENT_FRAMES)
+        frames.append(_composite(body, w, h))
+        halos.append(premultiplied_bgra(halo))
+    return frames, halos
 
 
 class OverlayHUD:
@@ -131,23 +161,27 @@ class OverlayHUD:
     Transparency via wm_attributes('-transparentcolor') + GDI chroma key.
     """
 
-    def __init__(self, width: int = 400, height: int = 120) -> None:
-        self._width = max(400, width)  # Legacy 220 px settings cannot fit a staged transcript.
-        self._height = max(120, height)
+    def __init__(self, width: int = 380, height: int = 90) -> None:
+        self._width = max(380, width)  # Legacy 220 px settings cannot fit a staged transcript.
+        self._height = max(90, height)
         self._root: tk.Tk | None = None
         self._canvas: tk.Canvas | None = None
         self._morph_frames: list[ImageTk.PhotoImage] = []
+        self._ambient_frames: list[ImageTk.PhotoImage] = []
+        self._morph_glows: list[bytes] = []
+        self._ambient_glows: list[bytes] = []
+        self._halo: HaloWindow | None = None
         self._pill_img_id: int = 0
         self._bars: list[int] = []
         self._text_id: int = 0
         self._content_ids: list[int] = []
-        self._status_id = self._caption_id = self._step_id = self._ring_id = self._track_id = self._progress_id = 0
+        self._status_id = 0
         self._mode = "listening"
         self._generation = 0
         self._stage_after: str | None = None
         self._stage_at = 0.0
         self._insert_requested = self._insert_done = False
-        self._wave_hi = (130, 216, 236)
+        self._wave_hi = (188, 217, 234)
         self._visible = False
         self._current_text = ""
         self._text_target = ""
@@ -159,6 +193,7 @@ class OverlayHUD:
         self._tick_after: str | None = None
         self._last_tick = self._next_tick = 0.0
         self._rendered: tuple | None = None
+        self._ambient_at = 0.0
         self._timer_active = False
         self._reduced_motion = False
         self._base_x = 0
@@ -194,9 +229,17 @@ class OverlayHUD:
         self._canvas.pack()
         self._root.bind("<Escape>", lambda _e: self.hide())
         self._root.bind("<Destroy>", self._on_destroy, add="+")
+        try:
+            self._halo = HaloWindow(self._root.winfo_id(), self._width, self._height)
+        except OSError:
+            logger.exception("Translucent halo unavailable; the Tk capsule remains visible")
 
         # Pre-generate frames (drop → panel)
-        self._morph_frames = _make_morph_frames(self._width, self._height)
+        self._morph_frames, self._morph_glows = _make_morph_frames(self._width, self._height)
+        self._ambient_frames, self._ambient_glows = _make_ambient_frames(self._width, self._height)
+        if self._halo is None:
+            self._morph_glows.clear()
+            self._ambient_glows.clear()
         self._build_pill()
 
     def _build_pill(self) -> None:
@@ -206,8 +249,8 @@ class OverlayHUD:
 
         # Initial image = frame 0 (drop)
         self._pill_img_id = c.create_image(0, 0, anchor="nw", image=self._morph_frames[0])
-        cy = self._height // 2 + 3
-        self._wave_x = 25
+        cy = self._height // 2 + 2
+        self._wave_x = 31
         self._bars = []
         for i in range(_BAR_N):
             bx = self._wave_x + i * (_BAR_W + _BAR_G)
@@ -216,29 +259,16 @@ class OverlayHUD:
                 fill=_COLORS["listening"], outline="", state="hidden",
             )
             self._bars.append(bid)
-        c.create_line(63, 29, 63, 92, fill="#41586a", width=1, tags="content", state="hidden")
-        self._ring_id = c.create_arc(34, 23, 52, 41, start=0, extent=330,
-                                     style="arc", outline=_COLORS["listening"], width=2, state="hidden")
-        text_x = 77
+        text_x = 74
         self._font = tkfont.Font(family="Segoe UI", size=12)
-        self._text_max_w = self._width - text_x - 22
-        self._status_id = c.create_text(text_x, 29, text=_LABELS["listening"], anchor="w",
-                                        font=("Segoe UI Semibold", 10), fill=_COLORS["listening"], state="hidden")
-        self._step_id = c.create_text(self._width - 28, 29, text="01 / 05", anchor="e",
-                                      font=("Segoe UI", 9), fill=_MUTED, state="hidden")
+        self._text_max_w = self._width - text_x - 28
+        self._status_id = c.create_text(text_x, cy - 16, text=_LABELS["listening"], anchor="w",
+                                        font=("Segoe UI", 9), fill=_COLORS["listening"], state="hidden")
         self._text_id = c.create_text(
-            text_x, 60, text=_PLACEHOLDERS["listening"], fill=_TEXT_COLOR,
+            text_x, cy + 9, text=_PLACEHOLDERS["listening"], fill=_TEXT_COLOR,
             font=self._font, anchor="w", state="hidden",
         )
-        self._caption_id = c.create_text(text_x, 86, text=_CAPTIONS["listening"], anchor="w",
-                                         font=("Segoe UI", 9), fill=_MUTED, state="hidden")
-        self._track_id = c.create_line(text_x, 102, self._width - 28, 102,
-                                       fill="#324655", width=2, capstyle="round", state="hidden")
-        self._progress_id = c.create_line(text_x, 102, text_x + 36, 102,
-                                          fill=_COLORS["listening"], width=2, capstyle="round", state="hidden")
-        self._content_ids = self._bars + [self._ring_id, self._status_id, self._step_id,
-                                          self._text_id, self._caption_id, self._track_id, self._progress_id]
-        self._content_ids += c.find_withtag("content")
+        self._content_ids = self._bars + [self._status_id, self._text_id]
 
     # ── Public API ───────────────────────────────────────────────────────────
 
@@ -325,6 +355,7 @@ class OverlayHUD:
         self._base_x, self._base_y = _screen_bottom_center(self._width, self._height)
         self._rendered = None  # Refresh geometry if the work area changed since last dictation.
         self._root.deiconify()
+        self._root.update_idletasks()  # Let Tk create its outer HWND before positioning the glow.
         self._ensure_animation()
 
     def _on_hide(self) -> None:
@@ -350,15 +381,6 @@ class OverlayHUD:
         color = _COLORS[mode]
         self._wave_hi = tuple(bytes.fromhex(color[1:]))
         self._canvas.itemconfig(self._status_id, text=_LABELS[mode], fill=color)
-        step = {"listening": "01", "preview": "01", "processing": "02", "final": "03",
-                "inserting": "04", "inserted": "05"}.get(mode)
-        self._canvas.itemconfig(self._step_id, text=f"{step} / 05" if step else "NOVA")
-        self._canvas.itemconfig(self._caption_id, text=_CAPTIONS[mode])
-        self._canvas.itemconfig(self._ring_id, outline=color)
-        self._canvas.itemconfig(self._progress_id, fill=color)
-        progress = {"listening": .12, "preview": .23, "processing": .42, "final": .64,
-                    "inserting": .82, "inserted": 1, "status": .12}[mode]
-        self._canvas.coords(self._progress_id, 77, 102, 77 + (self._width - 105) * progress, 102)
 
     def _on_update(self, generation: int, text: str) -> None:
         if not self._is_current(generation) or self._mode not in ("listening", "preview"):
@@ -451,6 +473,9 @@ class OverlayHUD:
 
     def _on_destroy(self, event) -> None:
         if event.widget is self._root:
+            if self._halo:
+                self._halo.close()
+                self._halo = None
             for callback in (self._tick_after, self._flash_after, self._stage_after):
                 if callback:
                     self._root.after_cancel(callback)
@@ -485,29 +510,47 @@ class OverlayHUD:
         if t > 0 or self._visible:
             # Morph frame: drop (0) → full panel (N-1)
             fi = round(t * (len(self._morph_frames) - 1))
+            ambient = t == 1 and self._visible and not self._reduced_motion
+            previous = self._rendered
+            if ambient and (previous is None or previous[0] < len(self._morph_frames)):
+                self._ambient_at = now  # Start at frame 0: no color jump after the morph.
+            light_frame = int((now - self._ambient_at) * 4) % len(self._ambient_frames) if ambient else 0
+            image_key = len(self._morph_frames) + light_frame if ambient else fi
             # The same curve in both directions prevents a jump when interrupted.
             alpha = 1.0 - (1.0 - t) ** 2
             y_rise = round(40 * (1.0 - t) ** 1.6)
             if t == 1 and self._visible and not self._reduced_motion:
                 y_rise += round(2 * math.sin(now * 2.4))
             formed = t > 0.85
-            previous = self._rendered
-            if previous is None or fi != previous[0]:
-                self._canvas.itemconfig(self._pill_img_id, image=self._morph_frames[fi])
+            if previous is None or image_key != previous[0]:
+                image = self._ambient_frames[light_frame] if ambient else self._morph_frames[fi]
+                self._canvas.itemconfig(self._pill_img_id, image=image)
             if previous is None or alpha != previous[1]:
                 self._root.wm_attributes("-alpha", alpha)
             if previous is None or y_rise != previous[2]:
                 self._root.geometry(f"{self._width}x{self._height}+{self._base_x}+{self._base_y + y_rise}")
+            if self._halo and (previous is None or (image_key, alpha, y_rise) != previous[:3]):
+                glow = self._ambient_glows[light_frame] if ambient else self._morph_glows[fi]
+                try:
+                    self._halo.update(glow, alpha, self._base_x, self._base_y + y_rise)
+                except OSError:
+                    logger.exception("Translucent halo stopped; dictation HUD remains available")
+                    self._halo.close()
+                    self._halo = None
+                    self._morph_glows.clear()
+                    self._ambient_glows.clear()
             if previous is None or formed != previous[3]:
                 state = "normal" if formed else "hidden"
                 for item in self._content_ids:
                     self._canvas.itemconfig(item, state=state)
-            self._rendered = fi, alpha, y_rise, formed
+            self._rendered = image_key, alpha, y_rise, formed
             if formed:
                 self._update_bars(0.0 if self._reduced_motion else now)
             if self._visible:
                 self._update_text(now)
         else:
+            if self._halo:
+                self._halo.hide()
             self._root.wm_attributes("-alpha", 0.0)
             self._root.withdraw()
             self._current_text = self._text_target = ""
@@ -526,7 +569,7 @@ class OverlayHUD:
     def _update_bars(self, t: float) -> None:
         if self._canvas is None:
             return
-        cy = self._height // 2 + 3
+        cy = self._height // 2 + 2
         for i, bid in enumerate(self._bars):
             h = 2 + 6 * (
                 0.6 * (0.5 + 0.5 * math.sin(t * _BAR_FREQS[i] * 5.0 + _BAR_PHASES[i])) +
@@ -534,11 +577,7 @@ class OverlayHUD:
             )
             bx = self._wave_x + i * (_BAR_W + _BAR_G)
             self._canvas.coords(bid, bx, cy - h, bx + _BAR_W, cy + h)
-            self._canvas.itemconfig(bid, fill=_lerp_color((65, 116, 137), self._wave_hi, h / 9.0))
-        if self._mode in ("processing", "inserting"):
-            self._canvas.itemconfig(self._ring_id, start=(t * 260) % 360, extent=110)
-        else:
-            self._canvas.itemconfig(self._ring_id, start=0, extent=330)
+            self._canvas.itemconfig(bid, fill=_lerp_color((83, 93, 115), self._wave_hi, h / 9.0))
 
     # ── Typewriter ───────────────────────────────────────────────────────────
 

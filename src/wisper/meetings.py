@@ -112,6 +112,7 @@ class MeetingManager:
         body.add(left, weight=1)
         body.add(right, weight=4)
         self.list = ttk.Treeview(left, columns=("title", "state"), show="headings", selectmode="browse", height=18)
+        self._row_values = {}
         self.list.heading("title", text="Réunion")
         self.list.heading("state", text="État")
         self.list.column("title", width=160)
@@ -183,16 +184,20 @@ class MeetingManager:
             data = read_meeting(self.active_folder / "meeting.json")
             rows.insert(0, (self.active_folder, data["title"], data["state"]))
         current_ids = {folder.name for folder, _, _ in rows}
-        for iid in self.list.get_children():
-            if iid not in current_ids:
-                self.list.delete(iid)
+        existing = set(self.list.get_children())
+        for iid in existing - current_ids:
+            self.list.delete(iid)
         self._folders = {folder.name: folder for folder, _, _ in rows}
+        values_by_id = {}
         for folder, title, state in rows:
             values = (title, states.get(state, state))
-            if self.list.exists(folder.name):
-                self.list.item(folder.name, values=values)
+            if folder.name in existing:
+                if self._row_values.get(folder.name) != values:
+                    self.list.item(folder.name, values=values)
             else:
                 self.list.insert("", "end", iid=folder.name, values=values)
+            values_by_id[folder.name] = values
+        self._row_values = values_by_id
 
     def _select(self, event=None):
         selected = self.list.selection()

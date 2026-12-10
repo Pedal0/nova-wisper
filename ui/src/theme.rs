@@ -2,7 +2,7 @@
 //! the original tkinter pill and PR #8's window palette.
 #![allow(dead_code)] // the windows use the rest in the next tasks
 
-use rune::{Color, El, MaterialParams, Spring, SystemMaterial, TextStyle, el};
+use rune::{Color, Curve, Easing, El, MaterialParams, SystemMaterial, TextStyle, el};
 
 /// An sRGB colour as Rune must receive it here.
 /// shortcut: Rune 554c6fd draws `Color` as linear light on this PC (double sRGB encoding, measured:
@@ -74,8 +74,12 @@ pub fn indicator(id: impl Into<String>, radius: f32, fill: Color) -> El {
         .border_gradient(1.0, rim_top(), rim_bottom())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .matched(id)
-        .matched_motion(Spring::new(0.42, 0.22))
+        .matched_motion(GLIDE)
 }
+
+/// How the selected tab's chip and lens fly: a slight overshoot that ends at 0.38 s. A spring's long tail kept
+/// the lens flying (drawn above the label, so blurring it) for about a second after it had arrived.
+pub const GLIDE: Curve = Curve::tween(0.38, Easing::OVERSHOOT);
 
 pub const R_WINDOW: f32 = 12.0;
 pub const R_CARD: f32 = 10.0;

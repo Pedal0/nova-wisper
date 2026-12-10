@@ -3,7 +3,7 @@
 
 use rune::compose::{Compositor, DeviceKey, Frame};
 use rune::render::{EffectPhase, EffectSite, KIND_EFFECT};
-use rune::{El, Spring, wgpu};
+use rune::{El, wgpu};
 use rune_fx::{Fx, FxFrame, FxLayer, FxOptions, FxRenderer, FxSlot, LensParams, Shape};
 
 const LENS: u32 = 10;
@@ -18,7 +18,7 @@ pub fn lens(id: impl Into<String>, radius: f32) -> El {
         .radius(radius)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .matched(id)
-        .matched_motion(Spring::new(0.42, 0.22))
+        .matched_motion(crate::theme::GLIDE)
 }
 
 fn params() -> LensParams {

@@ -33,8 +33,9 @@ def test_load_config_uses_defaults_for_missing_keys(tmp_path):
     assert cfg.hotkey == "f9"
     assert cfg.realtime_typing is True      # defaut
     assert cfg.partial_interval_sec == 0.7  # defaut
-    assert cfg.device == "cpu"             # defaut
-    assert cfg.backend == "parakeet"       # Cohere is opt-in
+    assert cfg.device == "cuda"            # defaut: GPU, engines fall back to CPU
+    assert (cfg.backend, cfg.cohere_model) == ("cohere", "nano")  # default
+    assert cfg.fallback_to_parakeet is True
     assert cfg.language == cfg.meeting_language == "auto"
 
 

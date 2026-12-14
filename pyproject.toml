@@ -48,3 +48,14 @@ allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/wisper"]
+
+# PyPI only ships CPU PyTorch for Windows: take the CUDA build so Cohere runs on
+# the GPU by default (cohere_transcriber.py falls back to CPU without a GPU).
+# cu132 needs an NVIDIA driver with CUDA 13.2+ and covers RTX 50 (sm_120).
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]

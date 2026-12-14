@@ -15,7 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox
 
-from wisper.config import check_api_url
+from wisper.config import check_api_url, open_api
 from wisper.meeting_store import write_json
 
 logger = logging.getLogger(__name__)
@@ -150,7 +150,7 @@ def _call_llm(text: str, app_names: list[str], llm_cfg: dict) -> list[dict]:
         method="POST",
     )
 
-    with urllib.request.urlopen(req, timeout=_LLM_TIMEOUT) as resp:
+    with open_api(req, _LLM_TIMEOUT) as resp:
         data = json.loads(resp.read())
 
     choices = data.get("choices")

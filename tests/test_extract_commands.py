@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+from types import SimpleNamespace
 
 from wisper.launcher import _call_llm, _extract_commands
 
@@ -91,6 +92,6 @@ def test_llm_ignores_reasoning_with_wrong_command(monkeypatch):
     content = ('<think>{"app_name": "Discord", "action": "open"}</think>\n'
                '{"app_name": "Discord", "action": "close"}')
     reply = {"choices": [{"message": {"content": content}}]}
-    monkeypatch.setattr("wisper.launcher.urllib.request.urlopen",
-                        lambda request, timeout: io.BytesIO(json.dumps(reply).encode()))
+    monkeypatch.setattr("urllib.request.build_opener",
+                        lambda *handlers: SimpleNamespace(open=lambda request, timeout: io.BytesIO(json.dumps(reply).encode())))
     assert _call_llm("nova ferme Discord", ["Discord"], {"base_url": "https://example.test/v1"}) == [DISCORD_CLOSE]

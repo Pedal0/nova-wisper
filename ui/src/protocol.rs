@@ -73,7 +73,6 @@ pub struct Note {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct AppsState {
     pub items: Vec<AppEntry>,
-    pub llm: Llm,
     pub open: bool,
     #[serde(default)]
     pub status: Option<Status>,
@@ -85,13 +84,6 @@ pub struct AppEntry {
     pub path: String,
     #[serde(default)]
     pub exe: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Llm {
-    pub base_url: String,
-    pub model: String,
-    pub has_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -108,6 +100,12 @@ pub struct SettingsState {
     /// Whether an API key is stored; the key itself never comes here.
     #[serde(default)]
     pub has_key: Option<bool>,
+    /// Whether the command assistant (Assistant tab, launcher.json) has a stored API key.
+    #[serde(default)]
+    pub assistant_has_key: Option<bool>,
+    /// A section title to show first: the Applications window opens "Assistant".
+    #[serde(default)]
+    pub tab: Option<String>,
     /// `None` when the packaged exe is missing (dev runs): no startup switch then.
     #[serde(default)]
     pub startup: Option<bool>,
@@ -235,13 +233,9 @@ pub enum Out {
     AppAdd { name: String, path: String, exe: String },
     #[serde(rename = "app.remove")]
     AppRemove { name: String },
-    #[serde(rename = "llm.save")]
-    LlmSave {
-        base_url: String,
-        model: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        api_key: Option<String>,
-    },
+    /// Open the Paramètres window on the tab with this title.
+    #[serde(rename = "settings.open")]
+    SettingsOpen { tab: String },
     /// Every field as typed; Python converts and validates. `api_key`: absent keeps the stored key, empty removes it.
     #[serde(rename = "settings.save")]
     SettingsSave {
@@ -250,6 +244,9 @@ pub enum Out {
         api_key: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         startup: Option<bool>,
+        /// The command assistant's key, as `api_key`: absent keeps the stored one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        assistant_key: Option<String>,
     },
     #[serde(rename = "meeting.select")]
     MeetingSelect { id: String },
@@ -351,10 +348,18 @@ mod tests {
     }
 
     #[test]
-    fn serializes_llm_save_without_key() {
-        let out = Out::LlmSave { base_url: "http://localhost:11434/v1".into(), model: "qwen3:8b".into(), api_key: None };
+    fn serializes_settings_save_without_assistant_key() {
+        let out = Out::SettingsSave { values: BTreeMap::new(), api_key: None, startup: None, assistant_key: None };
         let json: serde_json::Value = serde_json::from_str(&serde_json::to_string(&out).unwrap()).unwrap();
-        assert_eq!(json["e"], "llm.save");
-        assert!(json.get("api_key").is_none());
+        assert_eq!(json["e"], "settings.save");
+        assert!(json.get("assistant_key").is_none());
+    }
+
+    #[test]
+    fn parses_the_tab_to_open() {
+        let Some(In::Settings(state)) = parse_line(r#"{"t":"settings","tab":"Assistant","assistant_has_key":false}"#) else {
+            panic!("not a settings message")
+        };
+        assert_eq!((state.tab.as_deref(), state.assistant_has_key), (Some("Assistant"), Some(false)));
     }
 }

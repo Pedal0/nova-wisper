@@ -1,5 +1,5 @@
-//! The Applications window: apps "nova ouvre …" can launch, and the command assistant's settings.
-//! Python owns launcher.json; the API key never comes here (`has_key` only).
+//! The Applications window: apps "nova ouvre …" can launch. Python owns launcher.json; the command
+//! assistant's server, model and key are edited in Paramètres (Assistant tab), which a button opens.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -7,7 +7,7 @@ use std::path::Path;
 use rune::{Cx, El, FileDialogOptions, Pixels, ScrollSpec, TextEdit, col, el, row, text, text_input};
 
 use crate::notes::{TRASH, button, icon_button};
-use crate::protocol::{AppEntry, AppsState, Llm, Out, Status, emit};
+use crate::protocol::{AppEntry, AppsState, Out, Status, emit};
 use crate::theme;
 use crate::win_icons::{exe_description, exe_icon_rgba};
 
@@ -19,13 +19,8 @@ pub struct Adding {
 
 pub struct Apps {
     pub items: Vec<AppEntry>,
-    pub llm: Llm,
     pub status: Option<Status>,
     pub adding: Option<Adding>,
-    pub editing_llm: bool,
-    pub base_url: TextEdit,
-    pub model: TextEdit,
-    pub api_key: TextEdit,
     hovered: Option<String>,
     /// Real icons by path, read once from each executable.
     icons: HashMap<String, Option<Pixels>>,
@@ -35,13 +30,8 @@ impl Default for Apps {
     fn default() -> Self {
         Self {
             items: Vec::new(),
-            llm: Llm { base_url: String::new(), model: String::new(), has_key: false },
             status: None,
             adding: None,
-            editing_llm: false,
-            base_url: TextEdit::new(""),
-            model: TextEdit::new(""),
-            api_key: TextEdit::new(""),
             hovered: None,
             icons: HashMap::new(),
         }
@@ -56,7 +46,6 @@ impl Apps {
             });
         }
         self.items = state.items;
-        self.llm = state.llm;
         self.status = state.status;
     }
 
@@ -76,24 +65,6 @@ impl Apps {
         let adding = self.adding.take()?;
         let name = adding.name.text.trim().to_string();
         (!name.is_empty()).then_some(Out::AppAdd { name, path: adding.path, exe: adding.exe })
-    }
-
-    pub fn begin_llm_edit(&mut self) {
-        self.base_url = TextEdit::new(self.llm.base_url.clone());
-        self.model = TextEdit::new(self.llm.model.clone());
-        self.api_key = TextEdit::new("");
-        self.editing_llm = true;
-    }
-
-    /// The key travels only when the user typed a new one; otherwise Python keeps the stored key.
-    pub fn finish_llm_edit(&mut self) -> Out {
-        self.editing_llm = false;
-        let key = self.api_key.text.trim().to_string();
-        Out::LlmSave {
-            base_url: self.base_url.text.trim().to_string(),
-            model: self.model.text.trim().to_string(),
-            api_key: (!key.is_empty()).then_some(key),
-        }
     }
 }
 
@@ -148,45 +119,11 @@ fn add_row(adding: &Adding) -> El {
             })))
 }
 
-fn field(label: &'static str, edit: &TextEdit, placeholder: &str, secure: bool, route: fn(&mut Apps) -> &mut TextEdit) -> El {
-    let mut input = text_input(edit, theme::meta().family(rune::tok::Family::Mono)).single_line().on_edit(route)
-        .placeholder(placeholder.to_string(), theme::muted())
-        .px(10.0).py(6.0).radius(theme::R_CONTROL).fill(theme::ground()).color(theme::ink());
-    if secure {
-        input = input.secure();
-    }
-    row().w_full().gap(10.0).center_y()
-        .child(text(label).font(theme::meta()).color(theme::muted()).w(84.0))
-        .child(input.grow(1.0))
-}
-
-fn assistant(s: &Apps) -> El {
-    let label = text("ASSISTANT DE COMMANDES").font(theme::meta()).color(theme::muted());
-    if s.editing_llm {
-        let key_hint = if s.llm.has_key { "inchangée" } else { "aucune" };
-        return col().w_full().px(8.0).gap(8.0).child(label)
-            .child(col().w_full().padding(12.0).gap(8.0).radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom())
-                .child(field("Serveur", &s.base_url, "http://localhost:11434/v1", false, |s| &mut s.base_url))
-                .child(field("Clé API", &s.api_key, key_hint, true, |s| &mut s.api_key))
-                .child(field("Modèle", &s.model, "qwen3:8b", false, |s| &mut s.model))
-                .child(row().gap(8.0).justify_end()
-                    .child(button("Annuler", false, |s: &mut Apps, _| s.editing_llm = false))
-                    .child(button("Enregistrer les réglages", true, |s: &mut Apps, _| emit(&s.finish_llm_edit())))));
-    }
-    let host = s.llm.base_url.split("://").nth(1).unwrap_or(&s.llm.base_url).split('/').next().unwrap_or_default().to_string();
-    let model = if s.llm.model.is_empty() { "Non configuré".to_string() } else { s.llm.model.clone() };
-    col().w_full().px(8.0).gap(8.0).child(label)
-        .child(row().w_full().padding(12.0).gap(12.0).center_y().radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom())
-            .child(col().grow(1.0).min_w(0.0)
-                .child(text(model).font(theme::meta().family(rune::tok::Family::Mono)).color(theme::ink()))
-                .child(text(host).font(theme::meta()).color(theme::muted())))
-            .child(button("Modifier", false, |s: &mut Apps, _| s.begin_llm_edit())))
-}
-
 pub fn view(s: &Apps, _: &mut Cx<Apps>) -> El {
     let header = row().w_full().px(16.0).pt(14.0).pb(10.0).gap(8.0).center_y()
         .child(text("Applications").font(theme::title()).color(theme::ink()))
-        .child(text(s.items.len().to_string()).font(theme::meta()).color(theme::muted()));
+        .child(text(s.items.len().to_string()).font(theme::meta()).color(theme::muted()).grow(1.0))
+        .child(button("Réglages de l’assistant", false, |_: &mut Apps, _| emit(&Out::SettingsOpen { tab: "Assistant".into() })));
     let mut list = col().w_full().px(8.0).gap(2.0);
     if s.items.is_empty() && s.adding.is_none() {
         list = list.child(col().padding(16.0).gap(4.0)
@@ -215,10 +152,10 @@ pub fn view(s: &Apps, _: &mut Cx<Apps>) -> El {
     if let Some(status) = status {
         body = body.child(status);
     }
-    body = body.child(assistant(s));
     theme::glass_window(col().w_full().h_full())
         .child(header)
-        .child(body.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0))
+        // The faded edges show that more apps are hidden above or below.
+        .child(body.scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).grow(1.0).min_h(0.0))
         .child(footer)
 }
 
@@ -232,7 +169,6 @@ fn sample() -> Apps {
             app("Chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
             app("VS Code", r"C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe"),
         ],
-        llm: Llm { base_url: "http://localhost:11434/v1".into(), model: "qwen3:8b".into(), has_key: true },
         open: true,
         status: Some(Status { text: "« Discord » ajoutée.".into(), ok: true }),
     });
@@ -255,14 +191,17 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Apps))] = &[
                 app("Chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
                 app("Invite de commandes", r"C:\Windows\System32\cmd.exe"),
             ],
-            llm: Llm { base_url: "http://localhost:11434/v1".into(), model: "qwen3:8b".into(), has_key: false },
             open: true,
             status: None,
         });
     }),
-    ("apps-assistant-open", |s| {
-        *s = sample();
-        s.begin_llm_edit();
+    ("apps-many", |s| {
+        *s = Apps::default();
+        s.set_state(AppsState {
+            items: (1..=12).map(|i| AppEntry { name: format!("Application {i}"), path: format!(r"C:\Apps\app{i}.exe"), exe: None }).collect(),
+            open: true,
+            status: None,
+        });
     }),
     ("apps-adding", |s| {
         *s = sample();
@@ -274,7 +213,7 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Apps))] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{AppEntry, Llm, Out};
+    use crate::protocol::Out;
 
     #[test]
     fn picking_a_file_prefills_the_name() {
@@ -296,21 +235,5 @@ mod tests {
             Some(Out::AppAdd { name: "VS Code".into(), path: r"C:\Apps\Code.exe".into(), exe: "Code.exe".into() })
         );
         assert!(apps.adding.is_none());
-    }
-
-    #[test]
-    fn the_key_is_sent_only_when_a_new_one_is_typed() {
-        let mut apps = Apps::default();
-        apps.set_state(AppsState {
-            items: vec![AppEntry { name: "Discord".into(), path: "d.exe".into(), exe: None }],
-            llm: Llm { base_url: "http://localhost:11434/v1".into(), model: "qwen3:8b".into(), has_key: true },
-            open: false,
-            status: None,
-        });
-        apps.begin_llm_edit();
-        assert_eq!(apps.finish_llm_edit(), Out::LlmSave { base_url: "http://localhost:11434/v1".into(), model: "qwen3:8b".into(), api_key: None });
-        apps.begin_llm_edit();
-        apps.api_key.text = "nouvelle-cle".into();
-        assert!(matches!(apps.finish_llm_edit(), Out::LlmSave { api_key: Some(k), .. } if k == "nouvelle-cle"));
     }
 }

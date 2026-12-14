@@ -36,7 +36,11 @@ NOTES = {
                     "Le bouton Générer présente le texte et la destination avant envoi. "
                     "Une API locale peut fonctionner sans clé. Les données vocales restent sur le PC.\n"
                     "Le réseau utilise les paramètres de proxy Windows / les variables HTTP_PROXY et HTTPS_PROXY.",
+    "Assistant": "Comprend « nova ouvre … » / « nova ferme … » et choisit l’application. "
+                 "Un serveur local (Ollama, LM Studio…) peut fonctionner sans clé.",
 }
+# Stored in launcher.json by the App Launcher, not in config.yaml.
+ASSISTANT = [("assistant_base_url", "URL API compatible OpenAI (…/v1)", "base_url"), ("assistant_model", "Identifiant du modèle", "model")]
 SAVED = "Enregistré. Réunions/API : prochaine utilisation. Dictée/raccourci : redémarrer Nova."
 
 
@@ -58,14 +62,16 @@ def model_statuses(root) -> str:
 
 class SettingsWindow:
     def __init__(self, schedule, config_path, get_config, apply_config, root, on_notes, on_launcher, startup_cmd=None,
-                 publish=None):
+                 publish=None, launcher=None):
         self.schedule, self.path, self.get_config, self.apply_config = schedule, config_path, get_config, apply_config
         self.root, self.on_notes, self.on_launcher, self.startup_cmd = root, on_notes, on_launcher, startup_cmd
         self.publish = publish  # set when the Rune UI draws the window; the API key never goes there
+        self.launcher = launcher  # the App Launcher: its assistant settings get a tab of their own in Rune
         self.win = None
 
-    def open_window(self):
-        self.schedule((lambda: self.publish(self.public_state())) if self.publish else self._open)
+    def open_window(self, tab: str | None = None):
+        """`tab`: a section title to show first (the Applications window opens "Assistant")."""
+        self.schedule((lambda: self.publish(dict(self.public_state(), tab=tab))) if self.publish else self._open)
 
     def public_state(self) -> dict:
         cfg = self.get_config()
@@ -80,6 +86,11 @@ class SettingsWindow:
             sections.append({"title": title, "fields": items,
                              "note": model_statuses(self.root) if title == "Modèles" else NOTES.get(title, "")})
         state = {"sections": sections, "has_key": False, "startup": None, "open": True, "status": None}
+        if self.launcher:
+            llm = self.launcher.public_state(False)["llm"]
+            sections.append({"title": "Assistant", "note": NOTES["Assistant"], "fields": [
+                {"key": key, "label": label, "kind": "text", "value": llm[name], "choices": []} for key, label, name in ASSISTANT]})
+            state["assistant_has_key"] = llm["has_key"]
         try:
             state["has_key"] = bool(load_api_key(cfg.summary_base_url))
         except (OSError, ValueError) as exc:
@@ -89,14 +100,21 @@ class SettingsWindow:
             state["startup"] = startup_enabled()
         return state
 
-    def save(self, values: dict, api_key: str | None = None, startup: bool | None = None) -> None:
+    def save(self, values: dict, api_key: str | None = None, startup: bool | None = None,
+             assistant_key: str | None = None) -> None:
         """Rune's Enregistrer: no new key keeps the stored one; an empty string removes it."""
         try:
             key = self._apply(values, api_key, startup)
         except (ValueError, TypeError, OSError, RuntimeError) as exc:
             self.publish({"status": {"text": str(exc), "ok": False}})
             return
-        self.publish({"status": {"text": SAVED, "ok": True}, "has_key": bool(key)})
+        state = {"status": {"text": SAVED, "ok": True}, "has_key": bool(key)}
+        if self.launcher and ASSISTANT[0][0] in values:
+            base_url, model = (str(values.get(key, "")) for key, _, _ in ASSISTANT)
+            if not self.launcher.save_llm(base_url, model, assistant_key):
+                state["status"] = {"text": "Assistant : réglages non enregistrés (launcher.json).", "ok": False}
+            state["assistant_has_key"] = self.launcher.public_state(False)["llm"]["has_key"]
+        self.publish(state)
 
     def _apply(self, values: dict, api_key: str | None, startup: bool | None) -> str:
         original = self.get_config()

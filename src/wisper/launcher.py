@@ -309,13 +309,12 @@ class AppLauncher:
         if self._save():
             self._show(f"« {name} » retirée.", True)
 
-    def save_llm(self, base_url: str, model: str, api_key: str | None) -> None:
-        """From the Rune window; `api_key=None` keeps the stored key."""
+    def save_llm(self, base_url: str, model: str, api_key: str | None) -> bool:
+        """From the Paramètres window; `api_key=None` keeps the stored key."""
         self._llm["base_url"], self._llm["model"] = base_url.strip(), model.strip()
         if api_key is not None:
             self._llm["api_key"] = api_key.strip()
-        if self._save():
-            self._show("Réglages enregistrés.", True)
+        return self._save()
 
     def _show(self, status: str, ok: bool) -> None:
         if self._publish:

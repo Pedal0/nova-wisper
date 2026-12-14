@@ -30,6 +30,28 @@ _NOTE_RE = re.compile(
 # Examples: "nova open discord", "nova ferme chrome", "nova launch spotify"
 _NOVA_PREFIX_RE = re.compile(r"^nova\b", re.IGNORECASE)
 
+_SENTENCE_END = (".", "?", "!", "…")
+_CLAUSE_END = (",", ";", ":")
+_MIN_REST_SEC = 1.0      # audio kept after a cut: shorter remainders decode badly
+_STABLE_TAIL_SEC = 2.0   # forced cuts stay out of the still-changing end of the window
+
+
+def _joined(tokens) -> str:
+    return "".join(token for token, *_ in tokens).strip()
+
+
+def _spoken_until(tokens) -> float:
+    """End of the last word: in a silence the model puts the final period at the end of the window."""
+    words = [t for t in tokens if any(c.isalnum() for c in t[0])]
+    return words[-1][1] + words[-1][2] if words else 0.0
+
+
+def _between(last, nxt) -> float:
+    """Cut time between two tokens (token, start, duration)."""
+    # Word-start timestamps land ~0.1-0.3 s before the sound (measured): never cut after them.
+    middle = (last[1] + last[2] + nxt[1]) / 2
+    return max(last[1], min(middle, nxt[1] - .1))
+
 
 class Orchestrator:
     """State machine: IDLE → CAPTURE → FINALISE → INJECT → IDLE."""
@@ -77,6 +99,10 @@ class Orchestrator:
         self._last_partial = ""
         self._preview_audio: np.ndarray | None = None
         self._next_preview = 0.0
+        # Word times available (the model process may still answer None: Cohere without torchaudio).
+        self._timed = hasattr(transcriber, "transcribe_timed")
+        self._lowercase_next = False  # last cut fell inside a sentence
+        self._heard = None            # (tokens, seconds) of the last decode that heard words, from _offset
 
     def on_press(self) -> None:
         # A previous release may still be decoding on the hotkey callback thread.
@@ -91,6 +117,9 @@ class Orchestrator:
             self._last_partial = ""
             self._preview_audio = None
             self._next_preview = time.monotonic() + self.partial_interval_sec
+            self._timed = hasattr(self.transcriber, "transcribe_timed")  # the model may have been switched
+            self._lowercase_next = False
+            self._heard = None
             self.audio.start()
             self._capturing = True
             self.overlay.show()
@@ -123,14 +152,25 @@ class Orchestrator:
     def _tick_partial(self) -> None:
         """One partial pass: either close a chunk, or refresh the preview.
 
-        Chunks bounded by silence (or force-split when too long) are
-        transcribed once, buffered, and their audio dropped — decodes stay
+        Chunks bounded by sentence ends (engines with word times) or by
+        silence (without), force-split when too long, are transcribed
+        once, buffered, and their audio dropped — decodes stay
         short no matter how long the dictation runs.  Nothing is typed until
         the key is released; the overlay is the live preview.
         """
         seg = self.audio.snapshot(self._offset)
         if seg.size == 0:
             return
+
+        if self.realtime_typing and self.live_preview and self._timed:
+            if time.monotonic() < self._next_preview:
+                return
+            handled = self._tick_sentences(seg)
+            if handled:
+                return
+            # None: no word times (Cohere without torchaudio), for good.  False: empty decode, which Parakeet int8
+            # sometimes returns for real speech: this once, split at pauses below, decoding the chunk alone.
+            self._timed = handled is not None
 
         if self.realtime_typing:
             limit = int(self.sample_rate * self.max_chunk_sec)
@@ -154,6 +194,85 @@ class Orchestrator:
         if text != self._last_partial:
             self._last_partial = text
             self._preview(text)
+
+    def _tick_sentences(self, seg: np.ndarray) -> bool | None:
+        """Preview, and commit up to the last sentence the model itself ended.
+
+        Pauses lie: people stop mid-sentence and run sentences together.
+        The model's punctuation, with its token timestamps, says where a
+        sentence ended and when, so the cut lands between two words and the
+        next window starts on a fresh sentence.  Returns None when the
+        engine has no timestamps, False to split at pauses instead.
+        """
+        timed = getattr(self.transcriber, "transcribe_timed", None)
+        tokens = timed(seg) if timed else None
+        if tokens is None:
+            return None
+        self._next_preview = time.monotonic() + self.partial_interval_sec
+        seconds = window = seg.size / self.sample_rate
+        if tokens:
+            self._heard = tokens, seconds
+            self._preview_audio = seg
+        elif window <= self.max_chunk_sec:
+            # Parakeet int8 sometimes hears nothing in a window of real speech; a slightly longer one
+            # usually works.  Never act on an empty decode.
+            return True
+        elif self._heard and self._heard[0]:
+            tokens, seconds = self._heard  # too long already: cut within what the last decode heard
+        else:
+            return False  # nothing heard yet: split at the quietest point, decoding the chunk alone
+        cut = self._sentence_cut(tokens, seconds)
+        if cut is None and window > self.max_chunk_sec:
+            cut = self._word_gap_cut(tokens, seconds)
+        if cut is None:
+            text = _joined(tokens)
+        else:
+            count, at = cut
+            head, text = _joined(tokens[:count]), _joined(tokens[count:])  # text: what the next decode should agree with
+            self._commit(head, int(at * self.sample_rate))
+            self._heard = [(t, start - at, d) for t, start, d in tokens[count:]], seconds - at
+            if head:
+                # Cut inside a sentence: the next window opens with a capital that the model, seeing the context, did not write.
+                self._lowercase_next = not head.endswith(_SENTENCE_END) and text[:1].islower()
+        if text != self._last_partial or cut is not None:
+            self._last_partial = text
+            self._preview(text)
+        return True
+
+    def _sentence_cut(self, tokens, seconds: float) -> tuple[int, float] | None:
+        """(tokens to commit, cut time) after the last settled sentence end."""
+        for i in range(len(tokens) - 2, -1, -1):
+            if not tokens[i][0].rstrip().endswith(_SENTENCE_END):
+                continue
+            at = _between(tokens[i], tokens[i + 1])
+            # The previous decode must agree: a period at the edge of the window is often a guess.
+            if seconds - at >= _MIN_REST_SEC and self._last_partial.startswith(_joined(tokens[:i + 1])):
+                return i + 1, at
+        # Sentence ended, then a long silence in two decodes: keep it all and drop the silence,
+        # so a pause before the key release leaves little to decode.
+        if (seconds - _spoken_until(tokens) >= _STABLE_TAIL_SEC and tokens[-1][0].rstrip().endswith(_SENTENCE_END)
+                and self._last_partial == _joined(tokens)):
+            return len(tokens), seconds - _MIN_REST_SEC
+        return None
+
+    def _word_gap_cut(self, tokens, seconds: float) -> tuple[int, float] | None:
+        """No sentence end for too long: cut in the widest silence, after a comma if possible."""
+        best = None  # (score, tokens to commit, cut time)
+        silence = seconds - _spoken_until(tokens)
+        if silence >= _STABLE_TAIL_SEC and self._last_partial == _joined(tokens):
+            best = (silence + 1, len(tokens), seconds - _MIN_REST_SEC)  # after the last word: keep it all
+        if best is None or tokens[0][1] > best[0]:
+            best = (tokens[0][1], 0, max(0.0, tokens[0][1] - .5))  # before the first word: drop the silence only
+        for i, nxt in enumerate(tokens[1:]):
+            if nxt[1] > seconds - _STABLE_TAIL_SEC:
+                break
+            if not nxt[0].startswith(" "):
+                continue  # inside a word
+            end = tokens[i][1] + tokens[i][2]
+            score = nxt[1] - end + (.5 if tokens[i][0].rstrip().endswith(_CLAUSE_END) else 0)
+            if score >= best[0]:
+                best = (score, i + 1, _between(tokens[i], nxt))
+        return best[1:]
 
     def _completed_phrase(self, seg: np.ndarray) -> int:
         """Find a pause even if speech resumed while the previous decode was running."""
@@ -182,21 +301,46 @@ class Orchestrator:
 
     def _commit_chunk(self, seg: np.ndarray, split: int) -> None:
         """Transcribe seg[:split], buffer the text, drop that audio."""
-        text = self._decode(seg[:split])
-        self._offset += split
-        if text:
-            self._committed += (" " if self._committed else "") + text
-            logger.debug("Chunk buffered: %r", text)
+        self._commit(self._decode(seg[:split]), split)
         self._last_partial = ""
-        self._preview_audio = None
         self._next_preview = time.monotonic() + self.partial_interval_sec
         self.overlay.update(self._committed)
+
+    def _commit(self, text: str, split: int) -> None:
+        """Buffer the text of the first `split` samples and drop that audio."""
+        self._offset += split
+        if text:
+            self._committed += (" " if self._committed else "") + self._continued(text)
+            self._lowercase_next = False
+            logger.debug("Chunk buffered: %r", text)
+        self._preview_audio = None
+        self._heard = None
 
     def _preview(self, text: str) -> None:
         """Overlay shows buffered chunks + the live, self-correcting tail."""
         if self._committed:
-            text = self._committed + " " + text
+            text = self._committed + " " + self._continued(text)
         self.overlay.update(text)
+
+    def _settle(self) -> None:
+        """At release, keep the words the last preview was sure of: only its end and what followed is decoded.
+
+        The last sentences are not committed yet when the key goes up right after speaking; decoding them
+        all again would make a slow engine (Cohere on CPU) keep the user waiting.
+        """
+        if not self._heard:
+            return
+        tokens, seconds = self._heard
+        for i in range(len(tokens) - 1, 0, -1):
+            if tokens[i][0].startswith(" ") and tokens[i][1] <= seconds - _MIN_REST_SEC:
+                head, rest = _joined(tokens[:i]), _joined(tokens[i:])
+                self._commit(head, int(_between(tokens[i - 1], tokens[i]) * self.sample_rate))
+                self._lowercase_next = not head.endswith(_SENTENCE_END) and rest[:1].islower()
+                self._last_partial = rest
+                return
+
+    def _continued(self, text: str) -> str:
+        return text[:1].lower() + text[1:] if self._lowercase_next else text
 
     def _quietest_split(self, seg: np.ndarray) -> int:
         """Sample index of the lowest-energy ~0.25s window in the middle of seg.
@@ -230,7 +374,9 @@ class Orchestrator:
                 self._join_partial()
                 if self._cancelled.is_set():
                     return
-                tail = self._decode(samples[self._offset - stopped_offset:])
+                self._settle()
+                # Parakeet int8 sometimes returns nothing for real speech: keep what the preview showed.
+                tail = self._continued(self._decode(samples[self._offset - stopped_offset:]) or self._last_partial)
                 full = self._committed + (" " if self._committed and tail else "") + tail
                 if not self._cancelled.is_set():
                     self.overlay.final(full)

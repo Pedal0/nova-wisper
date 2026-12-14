@@ -113,3 +113,30 @@ def test_checkpoint_decoder_error_uses_fallback(tmp_path, monkeypatch):
     assert create_transcriber(Config(backend="cohere"), tmp_path) is parakeet.return_value
     with pytest.raises(CheckpointError, match="corrupt checkpoint"):
         create_transcriber(Config(backend="cohere", fallback_to_parakeet=False), tmp_path)
+
+
+def test_timed_words_glue_untimed_punctuation_and_refuse_untimed_words():
+    from wisper.cohere_transcriber import _words
+    chunks = [{"text": "avant", "timestamp": (8.6, 8.9)}, {"text": "vendredi", "timestamp": (8.9, 9.5)},
+              {"text": "J'ai", "timestamp": (10.4, 10.6)}]
+    words = _words("avant vendredi ? J'ai", chunks)
+    assert [w for w, *_ in words] == [" avant", " vendredi ?", " J'ai"]  # the French "?" is never timed
+    assert [round(t, 2) for _, t, _ in words] == [8.6, 8.9, 10.4]
+    assert _words("avant vendredi ? J'ai trois", chunks) is None  # "trois" untimed: split at pauses instead
+
+
+def test_no_word_times_without_torchaudio():
+    t = CohereTranscriber.__new__(CohereTranscriber)
+    t._word_times = False  # what load() finds when torchaudio does not import
+    assert t.transcribe_timed(np.ones(16000, dtype=np.float32)) is None  # dictation splits at pauses instead
+
+
+def test_failed_word_alignment_falls_back_instead_of_cancelling(monkeypatch):
+    import threading
+    torch = MagicMock()
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    t = CohereTranscriber.__new__(CohereTranscriber)
+    t._lock, t._word_times, t._language, t._mode = threading.RLock(), True, None, "clean"
+    t._model, t._processor = MagicMock(), MagicMock()
+    t._processor.align_word_timestamps.side_effect = RuntimeError("alignment")
+    assert t.transcribe_timed(np.ones(16000, dtype=np.float32)) is None

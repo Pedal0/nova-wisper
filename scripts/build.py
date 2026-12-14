@@ -3,7 +3,12 @@
 Usage:
   uv run --extra cohere --extra meetings --extra dev python scripts/build.py
   uv run --extra cohere --extra meetings --extra dev python scripts/build.py --debug
+  uv run --extra cohere --extra meetings --extra dev python scripts/build.py --link-models
+
+--link-models makes a build for this PC only: dist/<name>/models is a directory
+junction to the project's models/ instead of a multi-GB copy.
 """
+import os
 import shutil
 import subprocess
 import sys
@@ -77,9 +82,35 @@ def _build_ui(debug: bool) -> bool:
     return True
 
 
+def _is_junction(path: Path) -> bool:
+    return path.is_symlink() or bool(getattr(path, "is_junction", lambda: False)())
+
+
+def _link_models(debug: bool) -> bool:
+    """Point dist/<name>/models at the project's models/ (no copy, this PC only)."""
+    dest = DIST / ("NovaDebug" if debug else "Nova") / "models"
+    if _is_junction(dest):
+        os.rmdir(dest)  # removes the link only, never the models it points to
+    elif dest.exists():
+        print(f"ERROR: {dest} holds copied models; delete it to link {MODELS} instead.")
+        return False
+    if sys.platform == "win32":
+        # A junction needs neither administrator rights nor Developer Mode.
+        result = subprocess.run(["cmd", "/c", "mklink", "/J", str(dest), str(MODELS)], capture_output=True, text=True)
+        if result.returncode != 0:
+            print(f"ERROR: could not link models: {result.stderr or result.stdout}")
+            return False
+    else:
+        dest.symlink_to(MODELS, target_is_directory=True)
+    print(f"Linked models: {dest} -> {MODELS}")
+    return True
+
+
 def _copy_models(debug: bool) -> None:
     cfg = load_config(CONFIG)
     dest = DIST / ("NovaDebug" if debug else "Nova") / "models"
+    if _is_junction(dest):
+        os.rmdir(dest)  # a previous --link-models build: copy for real, never into the source
     if MODELS.exists():
         print(f"Copying installed models -> {dest} ...")
         shutil.copytree(MODELS, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".cache", "*.incomplete", "*.tar.bz2"))
@@ -119,6 +150,7 @@ def _copy_config(debug: bool) -> None:
 
 def main() -> int:
     debug = "--debug" in sys.argv
+    link = "--link-models" in sys.argv
     print(f"=== Build Nova {'[DEBUG]' if debug else ''} ===\n")
 
     if not _check_models():
@@ -127,7 +159,11 @@ def main() -> int:
     if not _compile(debug) or not _build_ui(debug):
         return 1
 
-    _copy_models(debug)
+    if link:
+        if not _link_models(debug):
+            return 1
+    else:
+        _copy_models(debug)
     _migrate_single_file_data(debug)
     _copy_config(debug)
 
@@ -136,7 +172,7 @@ def main() -> int:
     folder = DIST / ("NovaDebug" if debug else "Nova")
     print(f"  Executable : {folder / exe_name}")
     print(f"  UI         : {folder / 'nova-ui.exe'}")
-    print(f"  Models     : {folder / 'models'}")
+    print(f"  Models     : {folder / 'models'}" + (f" -> {MODELS} (this PC only)" if link else ""))
     print(f"  Config     : {folder / 'config.yaml'}")
     if debug:
         print("\n  [DEBUG] A console window will open — errors will be visible.")

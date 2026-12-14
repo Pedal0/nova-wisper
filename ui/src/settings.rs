@@ -25,6 +25,8 @@ pub struct Settings {
     pub has_key: bool,
     pub api_key: TextEdit,
     pub remove_key: bool,
+    pub assistant_has_key: bool,
+    pub assistant_key: TextEdit,
     pub startup: Option<bool>,
     pub status: Option<Status>,
 }
@@ -35,6 +37,10 @@ impl Settings {
             self.has_key = has_key;
             self.api_key = TextEdit::new("");
             self.remove_key = false;
+        }
+        if let Some(has_key) = state.assistant_has_key {
+            self.assistant_has_key = has_key;
+            self.assistant_key = TextEdit::new("");
         }
         self.status = state.status;
         if state.sections.is_empty() {
@@ -51,6 +57,9 @@ impl Settings {
         self.sections = state.sections;
         self.startup = state.startup;
         self.tab = self.tab.min(self.sections.len().saturating_sub(1));
+        if let Some(i) = state.tab.and_then(|title| self.sections.iter().position(|s| s.title == title)) {
+            self.tab = i;
+        }
     }
 
     pub fn toggle(&mut self, key: &str) {
@@ -83,7 +92,9 @@ impl Settings {
         }).collect::<BTreeMap<_, _>>();
         let typed = self.api_key.text.trim();
         let api_key = if self.remove_key { Some(String::new()) } else { (!typed.is_empty()).then(|| typed.to_string()) };
-        Out::SettingsSave { values, api_key, startup: self.startup }
+        let assistant = self.assistant_key.text.trim();
+        let assistant_key = (!assistant.is_empty()).then(|| assistant.to_string());
+        Out::SettingsSave { values, api_key, startup: self.startup, assistant_key }
     }
 }
 
@@ -187,6 +198,11 @@ fn extras(s: &Settings, title: &str) -> Option<El> {
             }
             Some(line("Clé API (protégée par Windows)", control))
         }
+        "Assistant" => {
+            let hint = if s.assistant_has_key { "enregistrée · vide = inchangée" } else { "aucune" };
+            let key = input(&s.assistant_key, |s: &mut Settings| &mut s.assistant_key).placeholder(hint.to_string(), theme::muted()).secure();
+            Some(line("Clé API", key))
+        }
         _ => None,
     }
 }
@@ -247,6 +263,20 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Settings))] = &[
         s.tab = 3;
         s.status = Some(Status { text: "Threads CPU : valeur invalide « huit ».".into(), ok: false });
     }),
+    ("settings-assistant", |s| {
+        let mut state: SettingsState = serde_json::from_str(include_str!("settings_sample.json")).expect("the sample matches the protocol");
+        state.sections.push(serde_json::from_value(serde_json::json!({
+            "title": "Assistant",
+            "note": "Comprend « nova ouvre … » / « nova ferme … » et choisit l’application. HTTPS obligatoire, sauf pour un serveur local (Ollama, LM Studio…), qui accepte n’importe quelle clé.",
+            "fields": [
+                {"key": "assistant_base_url", "label": "URL API compatible OpenAI (…/v1)", "kind": "text", "value": "https://openrouter.ai/api/v1", "choices": []},
+                {"key": "assistant_model", "label": "Identifiant du modèle", "kind": "text", "value": "inception/mercury-2.5", "choices": []}
+            ]
+        })).expect("an Assistant section"));
+        (state.tab, state.assistant_has_key) = (Some("Assistant".into()), Some(true));
+        *s = Settings::default();
+        s.set_state(state);
+    }),
 ];
 
 #[cfg(test)]
@@ -273,6 +303,8 @@ mod tests {
                 note: String::new(),
             }],
             has_key: Some(false),
+            assistant_has_key: None,
+            tab: None,
             startup: Some(false),
             open: true,
             status: None,
@@ -287,7 +319,7 @@ mod tests {
         s.choose("backend", "cohere");
         *s.text_mut("num_threads") = TextEdit::new(" 8 ");
         s.startup = Some(true);
-        let Out::SettingsSave { values, api_key, startup } = s.finish() else { panic!("not a save") };
+        let Out::SettingsSave { values, api_key, startup, .. } = s.finish() else { panic!("not a save") };
         assert_eq!(values["live_preview"], Value::Bool(false));
         assert_eq!(values["backend"], Value::Text("cohere".into()));
         assert_eq!(values["num_threads"], Value::Text("8".into()));
@@ -303,6 +335,8 @@ mod tests {
         s.set_state(SettingsState {
             sections: vec![],
             has_key: Some(true),
+            assistant_has_key: None,
+            tab: None,
             startup: None,
             open: false,
             status: Some(Status { text: "Enregistré.".into(), ok: true }),
@@ -324,5 +358,20 @@ mod tests {
     #[test]
     fn the_sample_has_every_tab() {
         assert_eq!(sample().sections.len(), 5);
+    }
+
+    #[test]
+    fn opens_on_the_asked_tab_and_sends_a_new_assistant_key_only() {
+        let mut s = Settings::default();
+        let mut asked = state();
+        asked.sections.push(Section { title: "Assistant".into(), fields: vec![], note: String::new() });
+        asked.tab = Some("Assistant".into());
+        asked.assistant_has_key = Some(true);
+        s.set_state(asked);
+        assert_eq!(s.tab, 1);
+        assert!(s.assistant_has_key);
+        assert!(matches!(s.finish(), Out::SettingsSave { assistant_key: None, .. }));  // empty keeps the stored key
+        s.assistant_key = TextEdit::new(" sk-or-new ");
+        assert!(matches!(s.finish(), Out::SettingsSave { assistant_key: Some(k), .. } if k == "sk-or-new"));
     }
 }

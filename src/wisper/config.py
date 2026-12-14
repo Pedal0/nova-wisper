@@ -11,6 +11,26 @@ import yaml
 from wisper.model_assets import COHERE_MODELS, PARAKEET_DIR, cohere_dir
 
 
+def check_api_url(base_url: str) -> None:
+    """An API that receives a key: http(s), no credentials or parameters in the URL, HTTPS unless on this PC."""
+    from urllib.parse import urlsplit
+    url = urlsplit(base_url)
+    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.query or url.fragment:
+        raise ValueError("URL API invalide (http/https, sans identifiants ni paramètres)")
+    if url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise ValueError("Utiliser HTTPS pour une API distante")
+
+
+def open_api(request, timeout: float):
+    """Open a request that carries an API key. A redirect is refused: urllib would send the key to the new host."""
+    import urllib.request
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    return urllib.request.build_opener(NoRedirect).open(request, timeout=timeout)
+
+
 @dataclass(frozen=True)
 class Config:
     hotkey: str = "right ctrl"
@@ -71,12 +91,7 @@ class Config:
         if self.meeting_language not in ("auto", "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"):
             raise ValueError("Langue de réunion non prise en charge")
         if self.summary_base_url:
-            from urllib.parse import urlsplit
-            url = urlsplit(self.summary_base_url)
-            if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.query or url.fragment:
-                raise ValueError("URL API invalide (http/https, sans identifiants ni paramètres)")
-            if url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
-                raise ValueError("Utiliser HTTPS pour une API distante")
+            check_api_url(self.summary_base_url)
         if isinstance(self.summary_timeout, bool) or not isinstance(self.summary_timeout, (int, float)) or not math.isfinite(self.summary_timeout) or not 10 <= self.summary_timeout <= 600:
             raise ValueError("Le délai API doit être supérieur ou égal à 10 secondes")
         if not self.hotkey.strip() or self.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):

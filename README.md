@@ -33,8 +33,9 @@ See [Cohere setup, CPU settings and measurements](docs/cohere.md). The transcrip
 - **Universal injection** types into any focused window via `SendInput`
 - **Offline dictation** audio is transcribed locally
 - **Voice notes** capture ideas hands-free with `nova note <text>`
-- **App launcher** open or close any app by voice via `nova open/close <app>`
-- **System tray** toggle listening on/off or quit from the taskbar icon
+- **App launcher** open or close any app by voice via `nova open/close <app>`; "Nova" misheard as "Noval", "Novah" or "No va" still counts
+- **Meetings** microphone and PC audio recorded separately and transcribed locally while you talk, with speakers identified; a sentence cut by a 10-second batch boundary is transcribed whole
+- **System tray** toggle listening on/off, switch models, open Notes, Applications, Paramètres and meetings, or quit
 
 ---
 
@@ -200,17 +201,17 @@ nova ferme le navigateur
 
 Nova calls an OpenAI-compatible LLM API that interprets your intent and returns the app name and action. It works with **OpenAI**, **Ollama** (local models), and **OpenRouter**.
 
+The speech models do not know the word "Nova" and sometimes write "Noval", "Novah", "Nauva" or "No va". Those variants count at the start of what you say, so the command still reaches the launcher; ordinary words such as "Nous", "Nouveau" or "Novembre" keep dictating.
+
 #### Setup
 
-1. Open the **App Launcher** window from the system tray.
-2. In **LLM Configuration**, fill in:
-   - `Base URL` — e.g. `https://api.openai.com/v1` or `http://localhost:11434/v1` for Ollama
-   - `API Key` — your API key (use any string for Ollama)
-   - `Model` — e.g. `gpt-4o-mini` or `llama3`
-3. In **Registered Apps**, add each app with its display name and full executable path. Use the **...** button to browse.
-4. Click **Save** for the LLM settings, then **Add App** for each app.
+1. Open **Paramètres → Assistant** from the system tray, or the **Réglages de l’assistant** button of the **Applications** window, and fill in:
+   - **URL API compatible OpenAI (…/v1)** — e.g. `https://openrouter.ai/api/v1`, or `http://localhost:11434/v1` for Ollama. HTTPS is required except for a server on this PC.
+   - **Identifiant du modèle** — e.g. `gpt-4o-mini` or `llama3`
+   - **Clé API** — never shown again once saved; leave it empty to keep the stored key. A local server accepts any key.
+2. Open **Applications** from the system tray and click **Ajouter une application** to pick an `.exe` or a shortcut (`.lnk`). Its name, which you can edit, is what you say after "nova ouvre". The list scrolls when it grows.
 
-Settings are stored in `launcher.json` (next to `Nova.exe`, or at the project root in dev).
+Settings are stored in `launcher.json` (next to `Nova.exe`, or at the project root in dev). The key is only sent to the configured server: redirects are refused. Without the Rune UI (`NOVA_UI=tk`), the tkinter App Launcher window holds both the apps and the assistant settings.
 
 #### How it works
 
@@ -227,7 +228,7 @@ Nova requests JSON in the response text, including arrays for chained commands. 
 
 A brief overlay message confirms the action: *"Launching Discord..."* or *"Closing Discord..."*
 
-If the API key is not configured or no apps are registered, the App Launcher settings window opens automatically instead of crashing.
+If the API key is not configured or no apps are registered, the Applications window opens with an explanation instead of crashing.
 
 ---
 
@@ -241,8 +242,8 @@ Right-click the Nova icon in the taskbar notification area:
 | **Listening: OFF** | Click to re-enable the hotkey |
 | **Model** | Parakeet or Cohere Transcribe (nano / 2.0). Switches live and saves the choice in `config.yaml`; loading is deferred while paused, listening is off or a meeting is active. Models not downloaded are greyed out |
 | **Notes** | Opens the Nova Notes window |
-| **App Launcher** | Opens the App Launcher settings window |
-| **Paramètres** | General, dictation, meetings, models, summary API and saved voices |
+| **Applications** | The apps `nova ouvre …` can launch; **Réglages de l’assistant** opens Paramètres → Assistant |
+| **Paramètres** | General, dictation, meetings, models, summary API, command assistant (Assistant tab) and saved voices |
 | **Enregistrer une réunion** | Microphone + Windows playback recording; changes to **Arrêter l’enregistrement** while recording |
 | **Réunions enregistrées** | Review transcripts, correct speakers and prepare minutes for Outlook |
 | **Pause (unload model)** | Cancels dictation and terminates its model process, releasing its memory |

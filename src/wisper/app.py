@@ -118,15 +118,15 @@ def main() -> int:
             schedule_tk(lambda: launcher.add_app(event.get("name", ""), event.get("path", ""), event.get("exe")))
         elif kind == "app.remove":
             schedule_tk(lambda: launcher.remove_app(event.get("name", "")))
+        elif kind == "settings.open":
+            settings.open_window(event.get("tab"))
         elif kind == "settings.save":
             def save_settings_now():
-                settings.save(event.get("values", {}), event.get("api_key"), event.get("startup"))
+                settings.save(event.get("values", {}), event.get("api_key"), event.get("startup"), event.get("assistant_key"))
                 tray.refresh()  # the startup switch also lives in the tray menu
             schedule_tk(save_settings_now)
         elif kind and kind.startswith("meeting."):
             schedule_tk(lambda: meetings_manager.handle(event))
-        elif kind == "llm.save":
-            schedule_tk(lambda: launcher.save_llm(event.get("base_url", ""), event.get("model", ""), event.get("api_key")))
 
     # The Rune process draws the pill and tray when it starts; otherwise everything is tkinter.
     ui = tk_host = None
@@ -335,7 +335,8 @@ def main() -> int:
                                      publish=(lambda state: ui.send("meetings", **state)) if ui else None)
     settings = SettingsWindow(schedule_tk, cfg_path, lambda: cfg, apply_config, _root(),
                               notes.open_window, launcher.open_window, f'"{exe}"' if exe.exists() else None,
-                              publish=(lambda state: ui.send("settings", **state)) if ui else None)
+                              publish=(lambda state: ui.send("settings", **state)) if ui else None,
+                              launcher=launcher)
     tray_args = dict(
         on_toggle=on_toggle,
         on_quit=on_quit,

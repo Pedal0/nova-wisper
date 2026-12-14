@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox
 
+from wisper.config import check_api_url, open_api
 from wisper.meeting_store import write_json
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,7 @@ def _call_llm(text: str, app_names: list[str], llm_cfg: dict) -> list[dict]:
     # endpoint URL (https://openrouter.ai/api/v1/chat/completions) so the user
     # doesn't have to know the exact format.
     _base = llm_cfg.get("base_url", "").rstrip("/")
+    check_api_url(_base)  # never send the key in clear to a remote host, even from an old launcher.json
     if _base.endswith("/chat/completions"):
         url = _base
     else:
@@ -148,7 +150,7 @@ def _call_llm(text: str, app_names: list[str], llm_cfg: dict) -> list[dict]:
         method="POST",
     )
 
-    with urllib.request.urlopen(req, timeout=_LLM_TIMEOUT) as resp:
+    with open_api(req, _LLM_TIMEOUT) as resp:
         data = json.loads(resp.read())
 
     choices = data.get("choices")
@@ -309,13 +311,12 @@ class AppLauncher:
         if self._save():
             self._show(f"« {name} » retirée.", True)
 
-    def save_llm(self, base_url: str, model: str, api_key: str | None) -> None:
-        """From the Rune window; `api_key=None` keeps the stored key."""
+    def save_llm(self, base_url: str, model: str, api_key: str | None) -> bool:
+        """From the Paramètres window; `api_key=None` keeps the stored key."""
         self._llm["base_url"], self._llm["model"] = base_url.strip(), model.strip()
         if api_key is not None:
             self._llm["api_key"] = api_key.strip()
-        if self._save():
-            self._show("Réglages enregistrés.", True)
+        return self._save()
 
     def _show(self, status: str, ok: bool) -> None:
         if self._publish:

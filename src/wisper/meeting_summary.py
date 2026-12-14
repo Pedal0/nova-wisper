@@ -10,6 +10,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from wisper.config import open_api
+
 
 FRENCH_LABELS = {
     "date_summary": "Date & résumé général de la réunion", "participants": "Participants", "context": "Contexte",
@@ -128,11 +130,8 @@ def _request_json(config, key, instructions, payload):
     if key:
         headers["Authorization"] = "Bearer " + key
     request = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            return None
     try:
-        with urllib.request.build_opener(NoRedirect).open(request, timeout=config.summary_timeout) as response:
+        with open_api(request, config.summary_timeout) as response:
             raw = response.read(2 * 1024**2 + 1)
             if len(raw) > 2 * 1024**2:
                 raise ValueError("Réponse API trop volumineuse")

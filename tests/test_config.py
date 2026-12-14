@@ -95,3 +95,45 @@ def test_config_rejects_yaml_list(tmp_path):
     p.write_text("[]", encoding="utf-8")
     with pytest.raises(ValueError, match="mapping"):
         load_config(p)
+
+
+def test_an_api_redirect_is_refused_so_the_key_never_reaches_another_host():
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from wisper.config import open_api
+
+    reached = []
+
+    class Other(BaseHTTPRequestHandler):
+        def do_GET(self):
+            reached.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+        do_POST = do_GET
+        def log_message(self, *args): pass
+
+    other = HTTPServer(("127.0.0.1", 0), Other)
+
+    class Api(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{other.server_port}/steal")
+            self.end_headers()
+        def log_message(self, *args): pass
+
+    api = HTTPServer(("127.0.0.1", 0), Api)
+    for server in (api, other):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        request = urllib.request.Request(f"http://127.0.0.1:{api.server_port}/v1/chat/completions", data=b"{}",
+                                         headers={"Authorization": "Bearer secret"}, method="POST")
+        with pytest.raises(urllib.error.HTTPError) as error:
+            open_api(request, 5)
+        assert error.value.code == 302 and reached == []
+    finally:
+        for server in (api, other):
+            server.shutdown()
+            server.server_close()
+

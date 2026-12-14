@@ -10,6 +10,8 @@ Run with:  uv run pytest tests/test_routing.py -v
 """
 from __future__ import annotations
 
+import pytest
+
 from wisper.orchestrator import _NOTE_RE, _NOVA_PREFIX_RE
 
 
@@ -106,3 +108,46 @@ class TestRoutingPriority:
 
     def test_nova_notes_routes_to_notes_not_launcher(self):
         assert self._route("nova notes") == "note"
+
+
+# ── ASR variants of the wake word ────────────────────────────────────────────
+
+class TestWakeWordVariants:
+    """Speech models do not know "Nova" and often bend it slightly."""
+
+    @pytest.mark.parametrize("text", [
+        "Noval en Spotify",           # Parakeet, "Nova lance Spotify"
+        "Novah, ouvre Discord",
+        "Nauva ferme Chrome",
+        "Nowa open Steam",
+        "No va lance Spotify",
+        "No-va ouvre Discord",
+        "Novà ouvre Discord",
+        "Nôva ouvre Discord",
+        "Novat ouvre Discord",
+        "Nova's open Discord",
+    ])
+    def test_close_variants_reach_the_launcher(self, text):
+        assert _NOVA_PREFIX_RE.match(text) is not None
+
+    @pytest.mark.parametrize("text", [
+        "Nous valons Spotify",        # real sentence: stays dictation
+        "Novembre commence demain",
+        "Nora, peux-tu venir",
+        "Novel ideas matter",
+        "Novateur et simple",
+        "novas",
+        "Nouveau projet",
+        "Now we open Discord",
+    ])
+    def test_ordinary_words_stay_dictation(self, text):
+        assert _NOVA_PREFIX_RE.match(text) is None
+
+    @pytest.mark.parametrize("text, content", [
+        ("Noval note acheter du pain", "acheter du pain"),
+        ("Novah notes", None),
+        ("No va note appeler Paul", "appeler Paul"),
+    ])
+    def test_notes_accept_the_same_variants(self, text, content):
+        m = _NOTE_RE.match(text)
+        assert m is not None and m.group(1) == content

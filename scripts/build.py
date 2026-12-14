@@ -86,11 +86,19 @@ def _is_junction(path: Path) -> bool:
     return path.is_symlink() or bool(getattr(path, "is_junction", lambda: False)())
 
 
+def _remove_link(path: Path) -> None:
+    """Remove the models link itself, never the models it points to."""
+    if sys.platform == "win32":
+        os.rmdir(path)  # junctions and directory symlinks
+    else:
+        path.unlink()  # rmdir refuses a symlink on POSIX (NotADirectoryError)
+
+
 def _link_models(debug: bool) -> bool:
     """Point dist/<name>/models at the project's models/ (no copy, this PC only)."""
     dest = DIST / ("NovaDebug" if debug else "Nova") / "models"
     if _is_junction(dest):
-        os.rmdir(dest)  # removes the link only, never the models it points to
+        _remove_link(dest)
     elif dest.exists():
         print(f"ERROR: {dest} holds copied models; delete it to link {MODELS} instead.")
         return False
@@ -110,7 +118,7 @@ def _copy_models(debug: bool) -> None:
     cfg = load_config(CONFIG)
     dest = DIST / ("NovaDebug" if debug else "Nova") / "models"
     if _is_junction(dest):
-        os.rmdir(dest)  # a previous --link-models build: copy for real, never into the source
+        _remove_link(dest)  # a previous --link-models build: copy for real, never into the source
     if MODELS.exists():
         print(f"Copying installed models -> {dest} ...")
         shutil.copytree(MODELS, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".cache", "*.incomplete", "*.tar.bz2"))

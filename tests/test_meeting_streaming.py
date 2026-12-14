@@ -12,7 +12,7 @@ from wisper.config import Config
 from wisper.meeting_capture import MeetingRecorder, TrackWriter
 from wisper.meeting_store import create_meeting, read_json, read_meeting, recover_meeting, write_json
 from wisper.meeting_summary import generate_minutes, follow_minutes
-from wisper.meeting_worker import diarize_chunk, run_meeting
+from wisper.meeting_worker import continues, diarize_chunk, run_meeting
 
 
 def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, monkeypatch):
@@ -225,3 +225,63 @@ def test_summary_follows_transcription_and_only_finishes_when_ready(tmp_path, mo
     finally:
         cancel.set()
         thread.join(5)
+
+
+SPOKEN = [(" Bonjour", .1, .3), (" à", .45, .1), (" tous.", .6, .3), (" Je", .92, .06), (" dicte", .99, .3),
+          (" un", 1.4, .1), (" texte.", 1.6, .3)]
+
+
+class TimedEngine:
+    """Hears the words fully inside its window; a window cut mid-speech ends with a guessed period."""
+    def heard(self, audio):
+        start = round(float(audio[0]) * 32768) / 1000  # the test audio holds its own time, in ms
+        end = start + audio.size / 16000
+        words = [(w, t - start, d) for w, t, d in SPOKEN if t >= start - 1e-3 and t + d <= end + 1e-3]
+        if words and not words[-1][0].endswith("."):
+            words[-1] = (words[-1][0] + ".",) + words[-1][1:]
+        return words
+    def transcribe_timed(self, audio): return self.heard(audio)
+    def transcribe(self, audio): return "".join(w for w, *_ in self.heard(audio)).strip()
+    def unload(self): pass
+
+
+def two_second_meeting(tmp_path, monkeypatch, engine):
+    monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
+    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda config, root: engine)
+    folder = create_meeting(tmp_path)
+    track = {"source": "system", "rate": 16000, "channels": 1, "chunks": []}
+    capture = {"version": 1, "state": "recording", "duration": 0, "tracks": [track], "warnings": []}
+    save_capture = lambda: write_json(folder / "capture.json", capture)
+    writer = TrackWriter(folder, track, save_capture, seconds=1)
+    writer.append(np.round(np.arange(32000) / 16).astype("<i2").tobytes(), 0)  # sample value = its time in ms
+    writer.close()
+    capture.update(state="recorded", duration=2.0)
+    save_capture()
+    run_meeting(folder, tmp_path, Config(), threading.Event())
+    return read_meeting(folder / "meeting.json")
+
+
+def test_sentence_cut_by_a_10s_file_boundary_is_decoded_whole_in_the_next_segment(tmp_path, monkeypatch):
+    result = two_second_meeting(tmp_path, monkeypatch, TimedEngine())
+    segments = sorted(result["segments"], key=lambda s: s["start"])
+    assert [s["text"] for s in segments] == ["Bonjour à tous.", "Je dicte un texte."]  # not "Je." + "dicte un texte."
+    assert segments[0]["end"] == segments[1]["start"] == pytest.approx(.9)
+
+
+def test_without_word_times_the_boundary_is_handled_as_before(tmp_path, monkeypatch):
+    engine = TimedEngine()
+    engine.transcribe_timed = lambda audio: None  # Cohere without torchaudio
+    result = two_second_meeting(tmp_path, monkeypatch, engine)
+    assert [s["text"] for s in sorted(result["segments"], key=lambda s: s["start"])] == ["Bonjour à tous. Je.", "dicte un texte."]
+
+
+def test_a_sentence_only_moves_to_the_same_or_a_lost_voice():
+    prior = {"tail_start": 8.0, "tail_text": "Et puis", "text": "Bonjour. Et puis", "end": 10.0, "speaker": "speaker_a"}
+    nxt = lambda speaker: {"start": 10.0, "end": 20.0, "audio_start": 0.0, "speaker": speaker}
+    assert continues(prior, nxt("speaker_a")) and continues(prior, nxt("unknown"))
+    assert not continues(prior, nxt("speaker_b"))  # a real change of voice at the boundary
+    assert not continues(prior, dict(nxt("unknown"), overlap=True))  # mixed speech cannot take speaker_a
+    assert continues(dict(prior, speaker="unknown"), dict(nxt("unknown"), overlap=True))
+    assert not continues(dict(prior, text="Bonjour. Et puis voilà"), nxt("speaker_a"))  # corrected by the user
+    assert not continues(prior, dict(nxt("speaker_a"), start=10.5, audio_start=.5))  # not a file boundary
+    assert not continues(dict(prior, tail_start=None), nxt("speaker_a"))  # no word times for the prior

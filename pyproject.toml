@@ -24,6 +24,8 @@ meetings = [
 ]
 cohere = [
     "torch>=2.6",
+    # Word times for sentence-aware dictation chunks (CTC forced alignment); without it, pauses split.
+    "torchaudio>=2.11",
     # Cohere ASR v2 is not in a stable Transformers release yet.
     "transformers @ https://github.com/huggingface/transformers/archive/5c741e5558569b9059500f36d03ac7d8af90c415.zip",
 ]

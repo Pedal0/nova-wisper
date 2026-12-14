@@ -81,21 +81,21 @@
     },
     {
      "key": "realtime_typing",
-     "label": "Découper aux pauses",
+     "label": "Découper en phrases",
      "kind": "bool",
      "value": true,
      "choices": []
     },
     {
      "key": "silence_sec",
-     "label": "Durée du silence (s)",
+     "label": "Durée du silence, sans aperçu (s)",
      "kind": "text",
      "value": "0.6",
      "choices": []
     },
     {
      "key": "silence_threshold",
-     "label": "Seuil du silence",
+     "label": "Seuil du silence, sans aperçu",
      "kind": "text",
      "value": "0.01",
      "choices": []

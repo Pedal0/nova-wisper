@@ -21,9 +21,15 @@ def _serve(connection, config, root):
         engine = create_transcriber(config, root)
         connection.send((True, engine.backend))
         while True:
-            payload = connection.recv()
+            method, samples, rate = connection.recv()
             try:
-                connection.send((True, engine.transcribe(*payload)))
+                if method == "transcribe_timed":
+                    # None: this engine (Cohere) has no token timestamps.
+                    timed = getattr(engine, "transcribe_timed", None)
+                    result = timed(samples, rate) if timed else None
+                else:
+                    result = engine.transcribe(samples, rate)
+                connection.send((True, result))
             except Exception as exc:
                 connection.send((False, str(exc)))
     except (EOFError, BrokenPipeError):
@@ -120,6 +126,13 @@ class ModelProcess:
                 raise
 
     def transcribe(self, samples, sample_rate=16000):
+        return self._request("transcribe", samples, sample_rate)
+
+    def transcribe_timed(self, samples, sample_rate=16000):
+        """(token, start, duration) list, or None when the engine has no timestamps."""
+        return self._request("transcribe_timed", samples, sample_rate)
+
+    def _request(self, method, samples, sample_rate):
         with self._lock:
             self._load()
             connection = None
@@ -128,7 +141,7 @@ class ModelProcess:
                     if not self._enabled or self._connection is None:
                         raise InterruptedError("Dictation suspended")
                     connection = self._connection
-                connection.send((samples, sample_rate))
+                connection.send((method, samples, sample_rate))
                 return self._receive(connection, 180)
             except Exception:
                 with self._state_lock:

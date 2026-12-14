@@ -11,3 +11,7 @@ if is_module_satisfies("transformers"):
     hiddenimports = collect_submodules("transformers.models.cohere_asr_v2", filter=runtime_module)
     hiddenimports += collect_submodules("transformers.models.cohere_asr", filter=runtime_module)
     hiddenimports += ["transformers.tokenization_utils_tokenizers"]
+    # Word times for sentence-aware dictation: Transformers only finds torchaudio, it never imports it here.
+    if is_module_satisfies("torchaudio"):
+        hiddenimports += ["torchaudio", "torchaudio.functional"]
+        datas += copy_metadata("torchaudio")

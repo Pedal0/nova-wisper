@@ -87,9 +87,13 @@ max_chunk_sec: 12
 fallback_to_parakeet: true
 ```
 
-Cohere has **no native streaming**. Nova decodes at pauses and refreshes the
-unfinished phrase periodically; only the final combined text is injected on key
-release. There is at most one inference at a time. The microphone stops as soon
+Cohere has **no native streaming**. Nova refreshes the unfinished text
+periodically and, from the word times Cohere returns with each preview (they need
+`torchaudio`, part of the `cohere` extra), keeps every sentence the model ended once
+two previews agree; the next window starts on a fresh sentence, so a hesitation no
+longer splits a sentence. Without `torchaudio`, it splits at pauses as before. Only
+the final combined text is injected on key release; the release decodes only the end
+the last preview was unsure of. There is at most one inference at a time. The microphone stops as soon
 as the key is released, even if an outstanding preview is slow. Finalization
 waits for it and reuses its text if the remaining audio is identical (or only adds
 digital silence after a silent ending); new presses during finalization

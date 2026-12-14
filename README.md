@@ -29,6 +29,7 @@ See [Cohere setup, CPU settings and measurements](docs/cohere.md). The transcrip
 
 - **Push-to-talk** hold Right Ctrl to record, release to inject
 - **Provisional preview** locally refreshed transcription in the overlay while you speak
+- **Sentence-aware chunks** long dictations are transcribed while you speak and cut where the model ends a sentence (from its word timestamps), not at a fixed length or a hesitation; Cohere needs `torchaudio` for its word times (in the `cohere` extra), otherwise it splits at pauses
 - **Universal injection** types into any focused window via `SendInput`
 - **Offline dictation** audio is transcribed locally
 - **Voice notes** capture ideas hands-free with `nova note <text>`

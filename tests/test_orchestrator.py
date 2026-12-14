@@ -481,3 +481,180 @@ def test_partial_failure_stops_capture_without_waiting_for_key_release():
         assert len(o.injector.typed) == 1
     finally:
         o.cancel()
+
+
+# ── Découpage sur fin de phrase (horodatages des tokens) ──────────────────────
+
+from wisper.orchestrator import _between
+
+SPEECH = [(" Bonjour", .2, .3), (" à", .6, .1), (" tous", .8, .3), (".", 1.1, .1),
+          (" Je", 2.0, .2), (" dicte", 2.3, .3), (" un", 2.7, .1), (" texte", 2.9, .3), (".", 3.2, .1)]
+
+
+class Timeline:
+    """Audio whose samples hold their own time, so the fake engine knows the window."""
+    def __init__(self, seconds):
+        self.buf = (np.arange(int(16000 * seconds)) / 16000).astype(np.float32)
+        self.heard = len(self.buf)
+    def start(self): pass
+    def snapshot(self, start=0): return self.buf[start:self.heard]
+    def stop(self, start=0): return self.buf[start:self.heard]
+
+
+class TimedEngine:
+    def __init__(self, words): self.words = words
+    def transcribe_timed(self, samples, sample_rate=16000):
+        if samples.size < sample_rate // 2:
+            return []
+        start = float(samples[0]); end = start + samples.size / sample_rate
+        heard = [(w, t - start, d) for w, t, d in self.words if start <= t + 1e-6 and t + d <= end + 1e-6]
+        if heard:  # like the model, a window opens with a capital
+            heard[0] = (" " + heard[0][0][1:].capitalize(),) + heard[0][1:]
+        return heard
+    def transcribe(self, samples, sample_rate=16000):
+        return "".join(w for w, *_ in self.transcribe_timed(samples, sample_rate)).strip()
+
+
+def make_timed_orch(words=SPEECH, seconds=3.5, **kw):
+    o = Orchestrator(audio=Timeline(seconds), transcriber=TimedEngine(words), overlay=FakeOverlay(),
+                     injector=FakeInjector(), partial_interval_sec=0.05, **kw)
+    o._capturing = True
+    return o
+
+
+def tick_at(o, seconds):
+    o.audio.heard = int(16000 * seconds)
+    o._next_preview = 0.0
+    o._tick_partial()
+
+
+def test_sentence_is_committed_once_two_decodes_agree_and_the_next_has_begun():
+    o = make_timed_orch()
+    tick_at(o, 3.0)
+    assert o._committed == "" and o._offset == 0  # a single decode is not enough
+    tick_at(o, 3.5)
+    assert o._committed == "Bonjour à tous."
+    assert 1.2 * 16000 <= o._offset <= 1.9 * 16000  # in the silence, before "Je"
+    assert o.overlay.texts[-1] == "Bonjour à tous. Je dicte un texte."
+    o.on_release()
+    assert o.injector.typed == ["Bonjour à tous. Je dicte un texte."]
+
+
+def test_period_at_the_edge_of_the_window_is_not_a_sentence_end():
+    o = make_timed_orch()
+    for seconds in (1.5, 1.7, 1.9):
+        tick_at(o, seconds)
+    assert o._committed == "" and o._offset == 0
+
+
+def test_remainder_too_short_to_decode_is_not_cut_off():
+    o = make_timed_orch([(" Oui", .2, .3), (".", .5, .1), (" Je", .9, .2)], seconds=1.2)
+    tick_at(o, 1.15)
+    tick_at(o, 1.2)  # "Je" has started, but only 0.6 s would remain after the cut
+    assert o._offset == 0
+
+
+def test_cut_keeps_clear_of_the_next_word():
+    assert _between((".", 1.1, .1), (" Je", 2.0, .2)) == pytest.approx(1.6)
+    assert _between((".", 1.1, .1), (" Je", 1.25, .2)) == pytest.approx(1.15)
+
+
+def test_sentence_without_an_end_is_cut_between_words_preferably_at_a_comma():
+    words = [(" a", .2, .2), (" b,", .6, .2)] + [(f" w{i}", 1.2 + .4 * i, .2) for i in range(10)]
+    o = make_timed_orch(words, seconds=5.0, max_chunk_sec=4.0)
+    tick_at(o, 5.0)
+    assert o._committed == "A b,"
+    assert o._offset == 16000  # between "b," (ends 0.8 s) and "w0" (1.2 s)
+    o.on_release()
+    assert o.injector.typed == ["A b, " + " ".join(f"w{i}" for i in range(10))]  # not "A b, W0"
+
+
+def test_window_of_silence_then_a_new_sentence_drops_only_the_silence():
+    words = [(" Alors", 11.6, .3), (" on", 12.0, .1), (" déménage", 12.2, .4)]
+    o = make_timed_orch(words, seconds=14.0, max_chunk_sec=12.0)
+    tick_at(o, 12.0)
+    assert o._offset == 0  # the window is not too long yet
+    tick_at(o, 14.0)
+    assert o._committed == "" and o._offset == int(11.1 * 16000)
+    o.on_release()
+    assert o.injector.typed == ["Alors on déménage"]
+
+
+def test_empty_timed_decode_never_drops_speech():
+    class Flaky(TimedEngine):  # Parakeet int8 sometimes hears nothing in a window of real speech
+        def transcribe_timed(self, samples, sample_rate=16000): return []
+        def transcribe(self, samples, sample_rate=16000): return "texte sauvé"
+    o = make_timed_orch([], seconds=6.0, max_chunk_sec=4.0)
+    o.transcriber = Flaky([])
+    tick_at(o, 6.0)
+    assert o._timed  # only this tick falls back to the pause split, which decodes the chunk alone
+    assert o._committed == "texte sauvé" and 0 < o._offset < 6 * 16000
+
+
+def test_empty_decode_waits_then_cuts_within_what_was_heard():
+    words = [(" a", .2, .2), (" b,", .6, .2)] + [(f" w{i}", 1.2 + .4 * i, .2) for i in range(10)]
+    o = make_timed_orch(words, seconds=6.0, max_chunk_sec=4.0)
+    tick_at(o, 3.9)
+    good = o.transcriber.transcribe_timed
+    o.transcriber.transcribe_timed = lambda samples, sample_rate=16000: []
+    tick_at(o, 4.0)
+    assert o._offset == 0 and o.overlay.texts[-1] == "A b, w0 w1 w2 w3 w4 w5 w6"  # nothing acted on
+    tick_at(o, 5.0)
+    assert o._committed == "A b," and o._offset == 16000  # cut from the 3.9 s decode
+    o.transcriber.transcribe_timed = good
+    o.on_release()
+    assert o.injector.typed == ["A b, " + " ".join(f"w{i}" for i in range(10))]
+
+
+def test_release_decodes_only_what_the_last_preview_was_unsure_of():
+    o = make_timed_orch()
+    tick_at(o, 3.5)  # one preview, nothing committed yet
+    sizes, plain = [], o.transcriber.transcribe
+    o.transcriber.transcribe = lambda samples, sample_rate=16000: sizes.append(samples.size) or plain(samples)
+    o.on_release()
+    assert o.injector.typed == ["Bonjour à tous. Je dicte un texte."]
+    assert len(sizes) == 1 and abs(sizes[0] - 1.3 * 16000) <= 1  # from just before "dicte", not the whole 3.5 s
+
+
+def test_release_keeps_the_preview_when_the_last_decode_hears_nothing():
+    o = make_timed_orch()
+    tick_at(o, 3.0)
+    o.transcriber.transcribe = lambda samples, sample_rate=16000: ""
+    o.on_release()
+    assert o.injector.typed == ["Bonjour à tous. Je dicte un"]
+
+
+def test_long_silence_after_a_sentence_keeps_it_whole_and_stays_bounded():
+    o = make_timed_orch(SPEECH[:4], seconds=30.0, max_chunk_sec=12.0)
+    seconds = 1.5
+    while seconds < 30:
+        tick_at(o, seconds)
+        assert o._committed in ("", "Bonjour à tous.")  # never chopped between words
+        assert (o.audio.heard - o._offset) / 16000 <= 12.8
+        seconds += .7
+    assert o._committed == "Bonjour à tous."
+
+
+def test_silence_after_a_sentence_is_dropped_but_not_after_an_unfinished_one():
+    o = make_timed_orch(SPEECH[:4], seconds=4.0)
+    tick_at(o, 3.5)
+    tick_at(o, 4.0)  # 2.8 s of silence after the period, in both decodes
+    assert o._committed == "Bonjour à tous." and o._offset == 3 * 16000
+    late_period = SPEECH[:3] + [(".", 3.8, .1)]  # the model's period lands at the end of the window
+    o = make_timed_orch(late_period, seconds=4.0)
+    tick_at(o, 3.95)
+    tick_at(o, 4.0)
+    assert o._committed == "Bonjour à tous." and o._offset == 3 * 16000
+    o = make_timed_orch(SPEECH[:3], seconds=4.0)  # "Bonjour à tous", still thinking
+    tick_at(o, 3.5)
+    tick_at(o, 4.0)
+    assert o._committed == "" and o._offset == 0
+
+
+def test_engine_without_timestamps_falls_back_to_pauses():
+    o = make_rt_orch()
+    o.transcriber.transcribe_timed = lambda samples, sample_rate=16000: None  # Cohere
+    o._timed = True  # what on_press finds on the model process
+    o._tick_partial()
+    assert o._timed is False
+    assert o._committed == "bonjour tout le monde"

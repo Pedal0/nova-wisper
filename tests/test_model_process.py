@@ -12,7 +12,7 @@ from wisper.model_process import ModelProcess
 def fake_engine(connection, config, root):
     connection.send((True, "fake"))
     while True:
-        samples, rate = connection.recv()
+        _, samples, rate = connection.recv()
         if samples == "block":
             connection.recv()
         else:
@@ -120,3 +120,28 @@ def test_interrupted_request_cannot_undo_a_newer_resume(monkeypatch, phase):
         finish.set()
         thread.join(5)
         engine.unload()
+
+
+def test_engine_answers_timestamps_or_none_when_it_has_none(monkeypatch):
+    import multiprocessing as mp
+    from wisper import model_process
+
+    class Engine:  # Cohere: text only
+        backend = "cohere"
+        def transcribe(self, samples, rate): return f"{len(samples)}@{rate}"
+
+    monkeypatch.setattr("wisper.logging_setup.setup_logging", lambda *a, **k: None)
+    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda config, root: Engine())
+    parent, child = mp.Pipe()
+    server = threading.Thread(target=model_process._serve, args=(child, Config(), Path.cwd()))
+    server.start()
+    try:
+        assert parent.recv() == (True, "cohere")
+        parent.send(("transcribe_timed", [0.0] * 3, 16000))
+        assert parent.recv() == (True, None)
+        parent.send(("transcribe", [0.0] * 3, 16000))
+        assert parent.recv() == (True, "3@16000")
+    finally:
+        parent.close()
+        server.join(5)
+    assert not server.is_alive()

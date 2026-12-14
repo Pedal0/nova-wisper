@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox
 
+from wisper.config import check_api_url
 from wisper.meeting_store import write_json
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,7 @@ def _call_llm(text: str, app_names: list[str], llm_cfg: dict) -> list[dict]:
     # endpoint URL (https://openrouter.ai/api/v1/chat/completions) so the user
     # doesn't have to know the exact format.
     _base = llm_cfg.get("base_url", "").rstrip("/")
+    check_api_url(_base)  # never send the key in clear to a remote host, even from an old launcher.json
     if _base.endswith("/chat/completions"):
         url = _base
     else:

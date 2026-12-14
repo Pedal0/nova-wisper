@@ -107,6 +107,25 @@ def test_assistant_values_are_saved_by_the_launcher_not_in_config(tmp_path, monk
     assert launcher.saved == [(" https://openrouter.ai/api/v1 ", "new/model", "sk-or-new")]  # the launcher trims
     assert published[-1]["status"]["ok"] is True and published[-1]["assistant_has_key"] is True
     launcher.ok = False
-    win.save({"assistant_base_url": "u", "assistant_model": "m"})
-    assert launcher.saved[-1] == ("u", "m", None) and published[-1]["status"]["ok"] is False
+    win.save({"assistant_base_url": "https://u.example/v1", "assistant_model": "m"})
+    assert launcher.saved[-1] == ("https://u.example/v1", "m", None) and published[-1]["status"]["ok"] is False
+
+
+def test_assistant_key_never_goes_to_a_remote_server_in_clear(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings_module, "load_api_key", lambda base_url=None: "")
+    monkeypatch.setattr(settings_module, "save_summary_settings", lambda path, cfg, key: None)
+    published, applied, launcher = [], [], FakeLauncher()
+    win = window(tmp_path, published, applied)
+    win.launcher = launcher
+    win.save({"num_threads": "8", "assistant_base_url": "http://example.com/v1", "assistant_model": "m"}, assistant_key="k")
+    assert published[-1]["status"] == {"text": "Assistant : Utiliser HTTPS pour une API distante", "ok": False}
+    assert launcher.saved == [] and applied == []  # nothing persisted
+    win.save({"assistant_base_url": "http://localhost:11434/v1", "assistant_model": "qwen3:8b"})
+    assert launcher.saved == [("http://localhost:11434/v1", "qwen3:8b", None)]  # a local server may use http
+
+
+def test_the_assistant_refuses_to_send_its_key_to_a_remote_http_server():
+    from wisper.launcher import _call_llm
+    with pytest.raises(ValueError, match="HTTPS"):
+        _call_llm("nova ouvre Spotify", ["Spotify"], {"base_url": "http://example.com/v1", "api_key": "k", "model": "m"})
 

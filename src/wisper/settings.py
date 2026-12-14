@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from wisper.api_key import load_api_key, save_summary_settings
+from wisper.config import check_api_url
 from wisper.windows_ui import scroll_form, window
 
 SECTIONS = {
@@ -104,6 +105,11 @@ class SettingsWindow:
              assistant_key: str | None = None) -> None:
         """Rune's Enregistrer: no new key keeps the stored one; an empty string removes it."""
         try:
+            if self.launcher and ASSISTANT[0][0] in values:
+                try:
+                    check_api_url(str(values[ASSISTANT[0][0]]).strip())  # the key goes there: same rules as Compte rendu
+                except ValueError as exc:
+                    raise ValueError(f"Assistant : {exc}") from None
             key = self._apply(values, api_key, startup)
         except (ValueError, TypeError, OSError, RuntimeError) as exc:
             self.publish({"status": {"text": str(exc), "ok": False}})

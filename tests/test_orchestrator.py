@@ -211,7 +211,7 @@ def test_nova_command_routed_even_when_chunked():
     o._tick_partial()          # la commande part dans le buffer de chunks
     assert o.injector.typed == []
     o.on_release()
-    assert calls == ["nova open discord"]
+    assert calls == ["Nova open discord"]  # wake word normalized for the launcher
     assert o.injector.typed == []
 
 
@@ -658,3 +658,11 @@ def test_engine_without_timestamps_falls_back_to_pauses():
     o._tick_partial()
     assert o._timed is False
     assert o._committed == "bonjour tout le monde"
+
+
+def test_misheard_wake_word_reaches_launcher_as_nova():
+    calls = []
+    o = make_rt_orch(text="Noval, lance Spotify.", app_callback=calls.append)
+    o.on_press()
+    o.on_release()
+    assert calls == ["Nova, lance Spotify."] and not o.injector.typed

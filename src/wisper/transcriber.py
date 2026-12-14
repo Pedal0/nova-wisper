@@ -22,6 +22,20 @@ def load_sherpa():
     return sherpa_onnx
 
 
+def sherpa_has_cuda() -> bool:
+    """True when the installed sherpa-onnx ships ONNX Runtime's CUDA provider.
+
+    The PyPI wheel is CPU-only: asking it for "cuda" only prints a warning and
+    runs on CPU, so the provider is requested only when the GPU build is present.
+    """
+    import importlib.util
+    for name in ("sherpa_onnx", "sherpa_onnx_core"):
+        spec = importlib.util.find_spec(name)
+        if spec and spec.origin and (Path(spec.origin).parent / "lib" / "onnxruntime_providers_cuda.dll").exists():
+            return True
+    return False
+
+
 class Transcriber:
     """Wraps sherpa-onnx + Parakeet-TDT.
 
@@ -45,7 +59,9 @@ class Transcriber:
     def load(self) -> None:
         if self._recognizer is not None:
             return
-        provider = "cuda" if self._device == "cuda" else "cpu"
+        provider = "cuda" if self._device == "cuda" and sherpa_has_cuda() else "cpu"
+        if self._device == "cuda" and provider == "cpu":
+            logger.info("Parakeet runs on CPU: this sherpa-onnx build has no CUDA provider.")
         try:
             self._recognizer = self._build(self._dir, provider)
         except Exception:

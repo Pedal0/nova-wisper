@@ -11,7 +11,7 @@
 
 ## Overview
 
-Nova dictates locally with **Parakeet-TDT 0.6B v3 INT8** by default. **Cohere Transcribe 2 Nano** (better French punctuation, heavier) and **Transcribe 2 (2B)** are optional, picked from the tray **Model** menu. Parakeet is the local fallback if Cohere cannot load. It integrates into Windows as a system tray app with a glass pill HUD that animates when you speak.
+Nova dictates locally with **Cohere Transcribe 2 Nano** by default (better French punctuation; CPU PyTorch, the GPU only with a CUDA build of PyTorch). **Parakeet-TDT 0.6B v3 INT8** is the local fallback if Cohere cannot load, and **Transcribe 2 (2B)** is optional; both can be picked from the tray **Model** menu. It integrates into Windows as a system tray app with a glass pill HUD that animates when you speak.
 
 The meeting workflow records
 the microphone and Windows playback separately and transcribes completed 10-second
@@ -56,7 +56,7 @@ See [Cohere setup, CPU settings and measurements](docs/cohere.md). The transcrip
 
 The optional [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) uses revision-pinned Transformers and local safetensors weights. Both Cohere variants support 14 languages including French, and `clean` / `verbatim` transcripts. They do not stream natively: the overlay is a periodically refreshed transcription of audio segments.
 
-The default and fallback is **sherpa-onnx Parakeet-TDT 0.6B v3 INT8**, a quantized export of NVIDIA's [parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) optimized for CPU inference:
+The fallback is **sherpa-onnx Parakeet-TDT 0.6B v3 INT8**, a quantized export of NVIDIA's [parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) optimized for CPU inference:
 
 | Property | Value |
 |---|---|
@@ -86,7 +86,7 @@ pip install uv
 uv sync --extra cohere --extra meetings --extra dev
 ```
 
-> `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra meetings` adds WASAPI recording and PyAV for local audio/video import. `--extra dev` adds build/test/benchmark tools. For Parakeet dictation alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml`.
+> `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra meetings` adds WASAPI recording and PyAV for local audio/video import. `--extra dev` adds build/test/benchmark tools. For Parakeet dictation alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml` (without it, Cohere fails to load and Nova falls back to Parakeet).
 
 ### 3. Download the model
 
@@ -260,7 +260,7 @@ Edit `config.yaml` (next to `Nova.exe`, or at the project root in dev) to custom
 ```yaml
 hotkey: "right ctrl"        # push-to-talk key (hold to record)
 partial_interval_sec: 0.7   # delay between previews (seconds)
-backend: "parakeet"         # parakeet | cohere (also set by the tray Model menu)
+backend: "cohere"           # cohere (default) | parakeet (also set by the tray Model menu)
 cohere_model: "nano"        # nano | "2.0"
 cohere_model_dir: ""        # empty selects the variant's default folder
 language: "auto"            # detected from speech; no language selection needed
@@ -268,16 +268,16 @@ transcript_mode: "clean"    # clean | verbatim
 num_threads: 4
 fallback_to_parakeet: true
 live_preview: true         # false: only decode at pauses and on release
-device: "cpu"               # "cpu" | "cuda"
+device: "cuda"              # "cuda" (default, CPU fallback) | "cpu"
 model_dir: "models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 overlay_width: 380          # HUD width in pixels (minimum 380 for staged transcription)
 inject_min_chars: 1         # minimum characters required to inject text
 log_level: "INFO"           # "DEBUG" | "INFO" | "WARNING"
 ```
 
-**CUDA support:** Cohere requires CUDA-enabled PyTorch; Parakeet requires CUDA-enabled sherpa-onnx. Select `device: "cpu"` on an Intel-only laptop. GPU execution has not been verified on the reference machine.
+**CUDA support:** `device` defaults to `"cuda"` and each engine falls back to CPU on its own. `uv sync` installs the CPU build of PyTorch from PyPI, fast enough for Nano dictation; with a CUDA build of PyTorch installed instead, Cohere loads on the GPU in bfloat16. Parakeet stays on CPU unless a CUDA build of sherpa-onnx is installed: the PyPI wheel is CPU-only, and the INT8 model gains little on GPU. Set `device: "cpu"` to force CPU everywhere.
 
-The model runs in a separate `Nova.exe` process (its log is `nova-engine.log`); Pause and model switches end that process. Old configs without `backend` keep using Parakeet. With Cohere selected, a load failure falls back to Parakeet only if `fallback_to_parakeet: true` and its model is installed; the log and overlay identify the fallback. Set it to `false` when benchmarking Cohere.
+The model runs in a separate `Nova.exe` process (its log is `nova-engine.log`); Pause and model switches end that process. Old configs that set `model_dir` but no `backend` keep using Parakeet. With Cohere selected (the default), a load failure falls back to Parakeet only if `fallback_to_parakeet: true` and its model is installed; the log and overlay identify the fallback. Set it to `false` when benchmarking Cohere.
 
 Legacy `language` and `meeting_language` values are migrated to `auto` when loading
 the configuration. Settings offers no language selector for dictation, transcription

@@ -10,6 +10,12 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
+# The wake word "Nova" as the speech models actually write it. They do not know
+# the word and bend it: "Noval", "Novah", "Nauva", "Nowa", "No va", "Nôva"...
+# Only close variants count, so ordinary words keep dictating: "Nous",
+# "Novembre", "Nora", "Novel", "Novateur" and "novas" never match.
+_WAKE = r"(?:n(?:o|ô|au)[vw](?:a|à|â)(?:h|t|l)?|no[\s-]+va)"
+
 # Matches "nova note [optional content]" as the entire transcription.
 # "note?" makes the trailing 'e' optional to catch ASR misrecognitions like
 # "Nova Not" instead of "Nova note".  "s?" additionally accepts "notes".
@@ -21,14 +27,14 @@ logger = logging.getLogger(__name__)
 #   "nova note"                → group(1) = None
 # "nova notebook" does NOT match ("book" cannot follow without a space/comma).
 _NOTE_RE = re.compile(
-    r"^nova[,\s]*note?s?(?:[,\s]+(.+))?$",
+    rf"^{_WAKE}[,\s]*note?s?(?:[,\s]+(.+))?$",
     re.IGNORECASE | re.DOTALL,
 )
 
 # Matches any utterance that begins with the word "nova" — used to route
 # voice commands to the app launcher when the note trigger didn't fire.
 # Examples: "nova open discord", "nova ferme chrome", "nova launch spotify"
-_NOVA_PREFIX_RE = re.compile(r"^nova\b", re.IGNORECASE)
+_NOVA_PREFIX_RE = re.compile(rf"^{_WAKE}\b", re.IGNORECASE)
 
 _SENTENCE_END = (".", "?", "!", "…")
 _CLAUSE_END = (",", ";", ":")
@@ -435,10 +441,13 @@ class Orchestrator:
                 return
 
         # 2. App launcher trigger — any other "nova …" phrase.
-        if self.app_callback and _NOVA_PREFIX_RE.match(cleaned):
-            logger.debug("App launcher trigger: %r", full)
+        wake = _NOVA_PREFIX_RE.match(cleaned) if self.app_callback else None
+        if wake is not None:
+            # The launcher and its preview see "Nova", whatever variant was heard.
+            command = "Nova" + full[wake.end():]
+            logger.debug("App launcher trigger: %r", command)
             self.overlay.hide()
-            self.app_callback(full)
+            self.app_callback(command)
             return
 
         if len(full) >= self.inject_min_chars:

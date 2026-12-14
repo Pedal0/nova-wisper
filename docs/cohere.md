@@ -2,7 +2,7 @@
 
 ## Current scope
 
-Parakeet stays the default engine. Nano is an opt-in engine for live push-to-talk
+Nano is the default engine for live push-to-talk
 dictation, retaining the existing overlay, text injection, Notes, App Launcher and
 pause/resume workflow; Parakeet remains the local fallback. Transcribe 2.0 can be
 selected too, but it is slow on CPU. Both variants support the separate

@@ -15,9 +15,9 @@ from wisper.model_assets import COHERE_MODELS, PARAKEET_DIR, cohere_dir
 class Config:
     hotkey: str = "right ctrl"
     partial_interval_sec: float = 0.7
-    device: str = "cpu"
+    device: str = "cuda"  # GPU by default; each engine falls back to CPU without one
     model_dir: str = PARAKEET_DIR  # Parakeet path, also used for fallback
-    backend: str = "parakeet"  # Cohere is opt-in: it needs `uv sync --extra cohere`
+    backend: str = "cohere"  # Nano by default; Parakeet is the fallback (fallback_to_parakeet)
     cohere_model: str = "nano"
     cohere_model_dir: str = ""  # empty selects the standard path for the variant
     language: str = "auto"
@@ -99,6 +99,9 @@ def load_config(path: str | Path) -> Config:
         raise ValueError("config.yaml must contain a mapping of settings")
     known = set(Config.__dataclass_fields__)
     filtered = {k: v for k, v in data.items() if k in known}
+    # Configs written before the backend setting existed always dictated with Parakeet.
+    if "model_dir" in filtered and "backend" not in filtered:
+        filtered["backend"] = "parakeet"
     # Migrate previously forced languages: normal dictation/meetings now detect speech automatically.
     filtered.pop("language", None)
     filtered.pop("meeting_language", None)

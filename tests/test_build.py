@@ -102,3 +102,23 @@ def test_rebuild_preserves_legacy_or_explicit_backend(tmp_path, monkeypatch, bac
     build._copy_config(False)
     saved = yaml.safe_load(dest.read_text(encoding="utf-8"))
     assert saved["backend"] == expected and saved["hotkey"] == "f9"
+
+
+def test_link_models_points_dist_at_project_models_without_copying(tmp_path, monkeypatch):
+    build = build_module()
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "MODELS", tmp_path / "models")
+    monkeypatch.setattr(build, "DIST", tmp_path / "dist")
+    monkeypatch.setattr(build, "CONFIG", tmp_path / "config.yaml")
+    build.CONFIG.write_text("backend: parakeet\n", encoding="utf-8")
+    (tmp_path / "models/parakeet").mkdir(parents=True)
+    (tmp_path / "models/parakeet/tokens.txt").write_text("weights", encoding="utf-8")
+    (tmp_path / "dist/Nova").mkdir(parents=True)
+    linked = tmp_path / "dist/Nova/models"
+    assert build._link_models(False) and build._link_models(False)  # rebuilding replaces the link
+    assert build._is_junction(linked)
+    assert (linked / "parakeet/tokens.txt").read_text() == "weights"
+    build._copy_models(False)  # a normal build afterwards copies for real
+    assert not build._is_junction(linked) and (linked / "parakeet/tokens.txt").read_text() == "weights"
+    assert (tmp_path / "models/parakeet/tokens.txt").read_text() == "weights"  # source untouched
+    assert build._link_models(False) is False  # never deletes copied models

@@ -1,7 +1,7 @@
 hotkey: "right ctrl"        # push-to-talk key (hold to record)
 partial_interval_sec: 0.7  # delay between previews; no overlapping inference
-device: "cuda"              # "cpu" | "cuda"
-backend: "parakeet"        # "parakeet" | "cohere" (tray menu "Model" switches and saves it)
+device: "cuda"              # "cuda" (default, CPU fallback) | "cpu"
+backend: "cohere"          # "cohere" (default) | "parakeet" (tray menu "Model" switches and saves it)
 cohere_model: "nano"       # "nano" for live dictation; "2.0" is larger and slower
 cohere_model_dir: ""       # empty = models/cohere-transcribe-2.0[-nano]
 language: "auto"           # detected from speech; legacy forced values are migrated on load

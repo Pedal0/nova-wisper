@@ -267,7 +267,7 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Settings))] = &[
         let mut state: SettingsState = serde_json::from_str(include_str!("settings_sample.json")).expect("the sample matches the protocol");
         state.sections.push(serde_json::from_value(serde_json::json!({
             "title": "Assistant",
-            "note": "Comprend « nova ouvre … » / « nova ferme … » et choisit l’application. Un serveur local (Ollama, LM Studio…) peut fonctionner sans clé.",
+            "note": "Comprend « nova ouvre … » / « nova ferme … » et choisit l’application. HTTPS obligatoire, sauf pour un serveur local (Ollama, LM Studio…), qui accepte n’importe quelle clé.",
             "fields": [
                 {"key": "assistant_base_url", "label": "URL API compatible OpenAI (…/v1)", "kind": "text", "value": "https://openrouter.ai/api/v1", "choices": []},
                 {"key": "assistant_model", "label": "Identifiant du modèle", "kind": "text", "value": "inception/mercury-2.5", "choices": []}

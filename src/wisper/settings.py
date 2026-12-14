@@ -37,8 +37,8 @@ NOTES = {
                     "Le bouton Générer présente le texte et la destination avant envoi. "
                     "Une API locale peut fonctionner sans clé. Les données vocales restent sur le PC.\n"
                     "Le réseau utilise les paramètres de proxy Windows / les variables HTTP_PROXY et HTTPS_PROXY.",
-    "Assistant": "Comprend « nova ouvre … » / « nova ferme … » et choisit l’application. "
-                 "Un serveur local (Ollama, LM Studio…) peut fonctionner sans clé.",
+    "Assistant": "Comprend « nova ouvre … » / « nova ferme … » et choisit l’application. HTTPS obligatoire, "
+                 "sauf pour un serveur local (Ollama, LM Studio…), qui accepte n’importe quelle clé.",
 }
 # Stored in launcher.json by the App Launcher, not in config.yaml.
 ASSISTANT = [("assistant_base_url", "URL API compatible OpenAI (…/v1)", "base_url"), ("assistant_model", "Identifiant du modèle", "model")]

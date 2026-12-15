@@ -29,6 +29,12 @@ cohere = [
     # Cohere ASR v2 is not in a stable Transformers release yet.
     "transformers @ https://github.com/huggingface/transformers/archive/5c741e5558569b9059500f36d03ac7d8af90c415.zip",
 ]
+# The same on an NVIDIA GPU (CUDA PyTorch, about 3 GB more): use instead of cohere, keep both lists in step.
+cohere-gpu = [
+    "torch>=2.6",
+    "torchaudio>=2.11",
+    "transformers @ https://github.com/huggingface/transformers/archive/5c741e5558569b9059500f36d03ac7d8af90c415.zip",
+]
 dev = [
     "pytest>=8.0",
     # Tcl/Tk 9 embedded resources (Python 3.14 on Windows).
@@ -50,3 +56,15 @@ allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/wisper"]
+
+[tool.uv]
+conflicts = [[{ extra = "cohere" }, { extra = "cohere-gpu" }]]
+
+# PyPI only ships CPU PyTorch for Windows: cohere-gpu takes the CUDA 12.8 build (GTX 900 to RTX 50 cards).
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cuda", extra = "cohere-gpu", marker = "sys_platform == 'win32'" }]

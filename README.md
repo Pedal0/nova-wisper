@@ -84,10 +84,13 @@ Nova uses [uv](https://github.com/astral-sh/uv) for dependency management.
 
 ```bash
 pip install uv
+# CPU (any PC):
 uv sync --extra cohere --extra meetings --extra dev
+# Or, to run Cohere on an NVIDIA GPU (CUDA PyTorch, about 2.5 GB more):
+uv sync --extra cohere-gpu --extra meetings --extra dev
 ```
 
-> `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra meetings` adds WASAPI recording and PyAV for local audio/video import. `--extra dev` adds build/test/benchmark tools. For Parakeet dictation alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml` (without it, Cohere fails to load and Nova falls back to Parakeet).
+> `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra cohere-gpu` installs the same with PyTorch's CUDA 12.8 build (GTX 900 to RTX 50 cards, a recent NVIDIA driver); use one or the other, and the same one in the build command. `--extra meetings` adds WASAPI recording and PyAV for local audio/video import. `--extra dev` adds build/test/benchmark tools. For Parakeet dictation alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml` (without it, Cohere fails to load and Nova falls back to Parakeet).
 
 ### 3. Download the model
 
@@ -124,11 +127,16 @@ uv run --extra cohere --extra meetings python src/wisper/app.py
 
 ## Build
 
-The build script checks for the model, compiles the executable with PyInstaller, builds the Rune UI (`nova-ui.exe`: pill, tray and windows) with Cargo, and assembles the final `dist/` folder. The UI needs Rust from [rustup](https://rustup.rs); `ui/rust-toolchain.toml` selects the compiler. Without `nova-ui.exe`, or with `NOVA_UI=tk`, Nova falls back to its tkinter interface.
+The build script checks for the model, compiles the executable with PyInstaller, builds the Rune UI (`nova-ui.exe`: pill, tray and windows) with Cargo, and assembles the final `dist/` folder. The UI needs Rust from [rustup](https://rustup.rs); `ui/rust-toolchain.toml` selects the compiler.
 
 ```bash
+# Rune interface, in dist/Nova:
 uv run --extra cohere --extra meetings --extra dev python scripts/build.py
+# tkinter interface only, in dist/NovaTk, for a PC where the Rune interface does not run:
+uv run --extra cohere --extra meetings --extra dev python scripts/build.py --tk
 ```
+
+Replace `--extra cohere` with `--extra cohere-gpu` in either command to pack CUDA PyTorch (Cohere on the GPU). The tkinter build has no `nova-ui.exe` and needs no Rust. A Rune build has no tkinter fallback: if `nova-ui.exe` does not start, Nova says so and quits (use the `--tk` build on that PC). `NOVA_UI=tk` starts the tkinter interface from a Rune build for testing.
 
 **Output:**
 
@@ -211,7 +219,7 @@ The speech models do not know the word "Nova" and sometimes write "Noval", "Nova
    - **Clé API** — never shown again once saved; leave it empty to keep the stored key. A local server accepts any key.
 2. Open **Applications** from the system tray and click **Ajouter une application** to pick an `.exe` or a shortcut (`.lnk`). Its name, which you can edit, is what you say after "nova ouvre". The list scrolls when it grows.
 
-Settings are stored in `launcher.json` (next to `Nova.exe`, or at the project root in dev). The key is only sent to the configured server: redirects are refused. Without the Rune UI (`NOVA_UI=tk`), the tkinter App Launcher window holds both the apps and the assistant settings.
+Settings are stored in `launcher.json` (next to `Nova.exe`, or at the project root in dev). The key is only sent to the configured server: redirects are refused. In the tkinter build (`--tk`), the tkinter App Launcher window holds both the apps and the assistant settings.
 
 #### How it works
 
@@ -276,7 +284,7 @@ inject_min_chars: 1         # minimum characters required to inject text
 log_level: "INFO"           # "DEBUG" | "INFO" | "WARNING"
 ```
 
-**CUDA support:** `device` defaults to `"cuda"` and each engine falls back to CPU on its own. `uv sync` installs the CPU build of PyTorch from PyPI, fast enough for Nano dictation; with a CUDA build of PyTorch installed instead, Cohere loads on the GPU in bfloat16. Parakeet stays on CPU unless a CUDA build of sherpa-onnx is installed: the PyPI wheel is CPU-only, and the INT8 model gains little on GPU. Set `device: "cpu"` to force CPU everywhere.
+**CUDA support:** `device` defaults to `"cuda"` and each engine falls back to CPU on its own. `--extra cohere` installs the CPU build of PyTorch from PyPI, fast enough for Nano dictation; with `--extra cohere-gpu` (CUDA build of PyTorch), Cohere loads on the GPU in bfloat16. Parakeet stays on CPU unless a CUDA build of sherpa-onnx is installed: the PyPI wheel is CPU-only, and the INT8 model gains little on GPU. Set `device: "cpu"` to force CPU everywhere.
 
 The model runs in a separate `Nova.exe` process (its log is `nova-engine.log`); Pause and model switches end that process. Old configs that set `model_dir` but no `backend` keep using Parakeet. With Cohere selected (the default), a load failure falls back to Parakeet only if `fallback_to_parakeet: true` and its model is installed; the log and overlay identify the fallback. Set it to `false` when benchmarking Cohere.
 
@@ -303,7 +311,7 @@ nova/
 │   ├── hotkey.py        # push-to-talk key listener
 │   ├── notes.py         # voice note capture + notepad UI
 │   ├── launcher.py      # app launcher/closer via LLM + settings UI
-│   ├── overlay/         # tkinter dictation HUD (fallback when nova-ui.exe is missing)
+│   ├── overlay/         # tkinter dictation HUD (tkinter build, without nova-ui.exe)
 │   ├── tray.py          # system tray icon
 │   ├── config.py        # configuration dataclass
 │   └── logging_setup.py

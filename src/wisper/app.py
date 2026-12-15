@@ -128,7 +128,7 @@ def main() -> int:
         elif kind and kind.startswith("meeting."):
             schedule_tk(lambda: meetings_manager.handle(event))
 
-    # The Rune process draws the pill and tray when it starts; otherwise everything is tkinter.
+    # The Rune process draws the pill and tray when it starts; without nova-ui.exe (build.py --tk) everything is tkinter.
     ui = tk_host = None
     ui_exe = find_ui_exe(_root())
     if ui_exe:
@@ -137,9 +137,14 @@ def main() -> int:
             from wisper.tk_host import TkHost
             tk_host = TkHost()  # the windows not drawn by Rune yet keep running on tkinter
         else:
-            logger.warning("nova-ui did not become ready; using the tkinter UI")
+            # A Rune build has no tkinter interface to fall back on: the tkinter build is a separate one.
+            logger.error("nova-ui did not become ready; quitting")
             ui.stop()
-            ui = None
+            instance.close()
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, "L’interface de Nova n’a pas démarré sur ce PC.\n"
+                                             "Utiliser le build tkinter : scripts/build.py --tk.", "Nova", 0x10)
+            return 1
     overlay = RunePill(ui, cfg.overlay_width) if ui else OverlayHUD(width=cfg.overlay_width)
     schedule_tk = tk_host.schedule if tk_host else overlay.schedule
 

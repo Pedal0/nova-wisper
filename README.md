@@ -136,7 +136,7 @@ uv run --extra cohere --extra meetings --extra dev python scripts/build.py
 uv run --extra cohere --extra meetings --extra dev python scripts/build.py --tk
 ```
 
-Replace `--extra cohere` with `--extra cohere-gpu` in either command to pack CUDA PyTorch (Cohere on the GPU). The tkinter build has no `nova-ui.exe` and needs no Rust; a Rune build still switches to tkinter if `nova-ui.exe` does not start, and `NOVA_UI=tk` forces it.
+Replace `--extra cohere` with `--extra cohere-gpu` in either command to pack CUDA PyTorch (Cohere on the GPU). The tkinter build has no `nova-ui.exe` and needs no Rust. A Rune build has no tkinter fallback: if `nova-ui.exe` does not start, Nova says so and quits (use the `--tk` build on that PC). `NOVA_UI=tk` starts the tkinter interface from a Rune build for testing.
 
 **Output:**
 
@@ -219,7 +219,7 @@ The speech models do not know the word "Nova" and sometimes write "Noval", "Nova
    - **Clé API** — never shown again once saved; leave it empty to keep the stored key. A local server accepts any key.
 2. Open **Applications** from the system tray and click **Ajouter une application** to pick an `.exe` or a shortcut (`.lnk`). Its name, which you can edit, is what you say after "nova ouvre". The list scrolls when it grows.
 
-Settings are stored in `launcher.json` (next to `Nova.exe`, or at the project root in dev). The key is only sent to the configured server: redirects are refused. Without the Rune UI (`NOVA_UI=tk`), the tkinter App Launcher window holds both the apps and the assistant settings.
+Settings are stored in `launcher.json` (next to `Nova.exe`, or at the project root in dev). The key is only sent to the configured server: redirects are refused. In the tkinter build (`--tk`), the tkinter App Launcher window holds both the apps and the assistant settings.
 
 #### How it works
 
@@ -311,7 +311,7 @@ nova/
 │   ├── hotkey.py        # push-to-talk key listener
 │   ├── notes.py         # voice note capture + notepad UI
 │   ├── launcher.py      # app launcher/closer via LLM + settings UI
-│   ├── overlay/         # tkinter dictation HUD (fallback when nova-ui.exe is missing)
+│   ├── overlay/         # tkinter dictation HUD (tkinter build, without nova-ui.exe)
 │   ├── tray.py          # system tray icon
 │   ├── config.py        # configuration dataclass
 │   └── logging_setup.py

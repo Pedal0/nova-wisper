@@ -112,3 +112,24 @@ def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkey
     monkeypatch.setattr(settings, "SettingsWindow", make_settings)
     monkeypatch.setattr(tray, "TrayApp", make_tray)
     assert app.main() == 0
+
+
+def test_a_rune_build_quits_with_a_message_when_its_ui_does_not_start(tmp_path, monkeypatch):
+    import ctypes
+    save_config(tmp_path / "config.yaml", Config())
+    monkeypatch.setattr(app, "_root", lambda: tmp_path)
+    monkeypatch.setattr(app.sys, "argv", ["nova"])
+    monkeypatch.setattr(app, "setup_logging", lambda **kwargs: None)
+    closed, stopped, boxes = [], [], []
+    monkeypatch.setattr(instance, "acquire_instance", lambda: SimpleNamespace(close=lambda: closed.append(True)))
+    monkeypatch.setattr(app, "ModelProcess", lambda config, root: SimpleNamespace())
+    monkeypatch.setattr(app, "AudioCapture", lambda **kwargs: None)
+    monkeypatch.setattr(app, "TextInjector", lambda: None)
+    monkeypatch.setattr(app, "find_ui_exe", lambda root: tmp_path / "nova-ui.exe")
+    monkeypatch.setattr(app, "RuneUI", lambda *a, **k: SimpleNamespace(start=lambda: False, stop=lambda: stopped.append(True)))
+    monkeypatch.setattr(app, "OverlayHUD", lambda **kwargs: pytest.fail("a Rune build has no tkinter fallback"))
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=SimpleNamespace(MessageBoxW=lambda *a: boxes.append(a[1]))),
+                        raising=False)
+    assert app.main() == 1
+    assert stopped and closed and "--tk" in boxes[0]
+

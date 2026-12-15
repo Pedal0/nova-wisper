@@ -122,3 +122,22 @@ def test_link_models_points_dist_at_project_models_without_copying(tmp_path, mon
     assert not build._is_junction(linked) and (linked / "parakeet/tokens.txt").read_text() == "weights"
     assert (tmp_path / "models/parakeet/tokens.txt").read_text() == "weights"  # source untouched
     assert build._link_models(False) is False  # never deletes copied models
+
+
+def test_tkinter_build_goes_to_its_own_folder_without_the_rune_ui(tmp_path, monkeypatch):
+    build = build_module()
+    monkeypatch.setattr(build, "DIST", tmp_path / "dist")
+    monkeypatch.setattr(build, "TK", True)
+    monkeypatch.setattr(build.sys, "argv", ["build.py", "--tk"])
+    stale = tmp_path / "dist/NovaTk/nova-ui.exe"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"old")
+    for name in ("_check_models", "_compile"):
+        monkeypatch.setattr(build, name, lambda *args: True)
+    for name in ("_copy_models", "_migrate_single_file_data", "_copy_config"):
+        monkeypatch.setattr(build, name, lambda *args: None)
+    monkeypatch.setattr(build, "_build_ui", lambda debug: pytest.fail("a tkinter build compiles no Rune UI"))
+    assert build.main() == 0
+    assert build._folder(False) == tmp_path / "dist/NovaTk" and build._folder(True) == tmp_path / "dist/NovaDebugTk"
+    assert not stale.exists()  # without nova-ui.exe, Nova starts its tkinter interface
+

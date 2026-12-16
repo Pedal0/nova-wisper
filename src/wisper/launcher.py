@@ -16,6 +16,7 @@ from pathlib import Path
 from tkinter import messagebox
 
 from wisper.config import check_api_url, open_api
+from wisper.free_models import call_with_fallback
 from wisper.meeting_store import write_json
 
 logger = logging.getLogger(__name__)
@@ -139,19 +140,22 @@ def _call_llm(text: str, app_names: list[str], llm_cfg: dict) -> list[dict]:
     else:
         url = _base + "/chat/completions"
 
-    logger.info("LLM request → %s  model=%s", url, payload["model"])
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode(),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {llm_cfg.get('api_key') or 'none'}",
-        },
-        method="POST",
-    )
+    def post(model: str) -> dict:
+        logger.info("LLM request → %s  model=%s", url, model)
+        req = urllib.request.Request(
+            url,
+            data=json.dumps({**payload, "model": model}).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {llm_cfg.get('api_key') or 'none'}",
+            },
+            method="POST",
+        )
+        with open_api(req, _LLM_TIMEOUT) as resp:
+            return json.loads(resp.read())
 
-    with open_api(req, _LLM_TIMEOUT) as resp:
-        data = json.loads(resp.read())
+    # A free OpenRouter model that is gone or busy gives way to another free one.
+    data, _model = call_with_fallback(_base, payload["model"], post)
 
     choices = data.get("choices")
     if not choices:

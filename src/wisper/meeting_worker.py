@@ -39,6 +39,15 @@ def audio16(path: Path, start: float = 0, end: float | None = None) -> np.ndarra
     return np.ascontiguousarray(samples, dtype=np.float32)
 
 
+# A voice heard through a call or a room microphone scores only about 0.6-0.8 against itself.
+SAME_VOICE = .65
+# Below this, the voice is clearly someone else. In between, or when two speakers tie, the turn
+# stays unattributed: a new speaker there would split one voice in two, and every later turn of
+# that voice would then tie between its copies and spawn yet another one.
+NEW_VOICE = .5
+TIE_MARGIN = .05
+
+
 def speaker_for(vector, speakers: dict, profiles: dict) -> str:
     query = normalized(vector)
     candidates = []
@@ -48,7 +57,9 @@ def speaker_for(vector, speakers: dict, profiles: dict) -> str:
             if reference.shape == query.shape:
                 candidates.append((float(query @ reference), key))
     candidates.sort(reverse=True)
-    if candidates and candidates[0][0] >= .78 and (len(candidates) == 1 or candidates[0][0] - candidates[1][0] >= .05):
+    if candidates and candidates[0][0] >= NEW_VOICE:
+        if candidates[0][0] < SAME_VOICE or len(candidates) > 1 and candidates[0][0] - candidates[1][0] < TIE_MARGIN:
+            return "unknown"
         key = candidates[0][1]
         refs = speakers[key].setdefault("embeddings", [])
         refs.append(query.tolist())

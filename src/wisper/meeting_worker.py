@@ -89,49 +89,115 @@ def audio_window(folder: Path, track: dict, start: float, end: float) -> np.ndar
     return result
 
 
-def trim_context(previous: str, text: str) -> str:
-    old, new = previous.split(), text.split()
-    clean = lambda word: re.sub(r"[^\w]", "", word).casefold()
-    for count in range(min(12, len(old), len(new)), 1, -1):
-        if [clean(w) for w in old[-count:]] == [clean(w) for w in new[:count]]:
-            return " ".join(new[count:])
-    return text
-
-
 def at_least_half_second(audio: np.ndarray) -> np.ndarray:
     return np.pad(audio, (0, 8000 - audio.size)) if audio.size < 8000 else audio
 
 
-def last_sentence(words: list, origin: float) -> tuple[float, str]:
-    """(start time, text) of the last sentence of timed words (" word", start, duration) decoded from `origin`.
+_SENTENCE_END = (".", "?", "!", "…")
+WINDOW = 25.0  # longest passage decoded at once
+PAUSE = 2.0  # silence that closes a passage: its last sentence is then complete
 
-    The final period of a window cut every 10 s is often a guess: the last sentence is always
-    decoded again with the audio that follows, when the same voice carries on.
+
+def ready_until(track: dict, diarized: set) -> float:
+    """End of the track's audio whose speaker turns are known, from its start."""
+    end = 0.0
+    for chunk in sorted(track["chunks"], key=lambda c: c["start"]):
+        if chunk["file"] not in diarized:
+            break
+        end = chunk["start"] + chunk["duration"]
+    return end
+
+
+def next_window(turns: list, cursor: float, ready: float, final: bool):
+    """(start, end, closed) of the next passage after `cursor`, or None when only silence is left.
+
+    Only speech found by the diarization is decoded (a microphone track is mostly silence), but a passage
+    runs on through pauses shorter than PAUSE, whoever speaks: no word between two turns is lost.
+    closed: the passage ends in a long pause or the end of the audio, so its last sentence is complete.
     """
-    ends = [i for i, (word, *_) in enumerate(words[:-1]) if word.rstrip().endswith((".", "?", "!", "…"))]
-    first = ends[-1] + 1 if ends else 0
-    # From the end of the sentence before (no margin to guess), or from the start of the window.
-    return origin + (words[first - 1][1] + words[first - 1][2] if first else 0.0), "".join(w for w, *_ in words[first:]).strip()
+    later = [t for t in turns if t["end"] > cursor]
+    if not later:
+        return None
+    start, run_end, closed = max(cursor, later[0]["start"] - .3), later[0]["end"], final
+    for turn in later[1:]:
+        if turn["start"] - run_end >= PAUSE:
+            closed = True
+            break
+        run_end = max(run_end, turn["end"])
+    closed = closed or ready - run_end >= PAUSE
+    end = min(run_end + .3, ready) if closed else ready
+    return (start, start + WINDOW, False) if end - start > WINDOW else (start, end, closed)
 
 
-def opens_with(words: list, text: str) -> bool:
-    """The new decode starts with the sentence it takes over (else nothing moves)."""
-    heard, wanted = (re.findall(r"\w+", t.casefold()) for t in ("".join(w for w, *_ in words), text))
-    count = min(2, len(wanted))
-    return count > 0 and heard[:count] == wanted[:count]
+def commit_point(words: list, length: float, closed: bool):
+    """(word count, seconds) to commit from a passage decoded with word times; seconds None: wait for more audio.
 
-
-def continues(prior: dict | None, segment: dict) -> bool:
-    """The same voice goes on across a 10 s file boundary, or one the diarization lost there ("unknown").
-
-    Text never leaves a named voice for a segment that cannot take that voice (mixed speech).
-    A prior corrected by the user since (its text no longer ends with the sentence) stays as it is.
+    As in dictation, the open sentence at the end is decoded again with the audio that follows,
+    unless the passage is closed. A full window without a sentence end is cut at its widest pause.
     """
-    return (prior is not None and prior.get("tail_start") is not None and abs(prior["end"] - segment["start"]) < .05
-            and segment["audio_start"] < .05 and segment["end"] - prior["tail_start"] <= 25
-            and prior["text"].endswith(prior["tail_text"])
-            and (segment["speaker"] == prior["speaker"] or segment["speaker"] == "unknown"
-                 and (prior["speaker"] == "unknown" or not segment.get("overlap"))))
+    full = length >= WINDOW - .01
+    ends = [i for i, (word, *_) in enumerate(words[:-1]) if word.rstrip().endswith(_SENTENCE_END)]
+    if closed or not ends and full and len(words) < 2:
+        return len(words), length
+    if ends:
+        i = ends[-1]
+    elif not full:
+        return 0, None
+    else:
+        i = max(range(len(words) - 1), key=lambda i: words[i + 1][1] - words[i][1] - words[i][2])
+    return i + 1, (words[i][1] + words[i][2] + words[i + 1][1]) / 2
+
+
+def sentences(words: list) -> list:
+    groups = [[]]
+    for word in words:
+        groups[-1].append(word)
+        if word[0].rstrip().endswith(_SENTENCE_END):
+            groups.append([])
+    return [group for group in groups if group]
+
+
+def turn_for(turns: list, start: float, end: float):
+    """The turn covering most of [start, end], else one less than a second away (overlap < 0 is a distance)."""
+    reach = lambda turn: min(end, turn["end"]) - max(start, turn["start"])
+    best = max(turns, key=reach, default=None)
+    return best if best is not None and reach(best) > -1 else None
+
+
+def add_segment(data: dict, track: dict, turns: list, start: float, end: float, text: str) -> set:
+    """One transcribed passage, given the voice of the turn it falls in. Returns its id, or nothing when empty."""
+    if not text:
+        return set()
+    turn = turn_for(turns, start, end)
+    speaker = turn["speaker"] if turn else "unknown"
+    if speaker == "unknown":
+        data["speakers"].setdefault(speaker, {"name": "Voix à identifier", "embeddings": [], "model": EMBEDDING_MODEL})
+    chunk = next((c for c in reversed(track["chunks"]) if c["start"] <= start), track["chunks"][0])
+    segment = {"id": uuid.uuid4().hex, "file": chunk["file"], "source": track["source"], "start": start, "end": end,
+               "speaker": speaker, "embedding": turn["embedding"] if turn else None,
+               "overlap": bool(turn and turn["overlap"]), "text": text, "done": True}
+    data["segments"].append(segment)
+    return {segment["id"]}
+
+
+def resume_old_meeting(data: dict) -> None:
+    """A meeting begun before continuous transcription carries on after its last transcribed passage.
+
+    Its untranscribed placeholders go, and their audio is diarized again into speaker turns.
+    """
+    if "asr_until" in data:
+        return
+    data["asr_until"], data["turns"] = {}, []
+    for track in data["tracks"]:
+        own = [s for s in data["segments"] if s.get("source") == track["source"]]
+        waiting = [s["start"] for s in own if not s.get("done") and not s.get("text")]
+        # From the first untranscribed passage: a passage corrected by hand after it may then appear twice, none is lost.
+        cursor = min(waiting) if waiting else max((s["end"] for s in own if s.get("done")), default=0.0)
+        data["asr_until"][track["source"]] = cursor
+        if waiting:  # a finished meeting is left as it is: all its speech was already in passages
+            late = {c["file"] for c in track["chunks"] if c["start"] + c["duration"] > cursor}
+            data["diarized_chunks"] = [f for f in data.get("diarized_chunks", []) if f not in late]
+    data["segments"] = [s for s in data["segments"] if s.get("done", True) or s.get("text")]
 
 
 def collapse_overlaps(turns):
@@ -207,19 +273,10 @@ def diarize_chunk(folder, data, chunk, track, diarizer, extractor, profiles):
         start, end = max(chunk["start"], origin + turn.start), min(finish, origin + turn.end)
         if end <= start:
             continue
-        embedding = vectors.get((turn.start, turn.end)) if not turn.overlap else None
-        speaker = assigned.get((turn.start, turn.end), "unknown") if not turn.overlap else "unknown"
-        if speaker == "unknown":
-            data["speakers"].setdefault(speaker, {"name": "Voix à identifier", "embeddings": [], "model": EMBEDDING_MODEL})
-        # ASR windows never span a detected speaker change.
-        for offset in np.arange(start, end, 25):
-            segment_end = min(end, float(offset) + 25)
-            data["segments"].append({"id": uuid.uuid4().hex, "file": chunk["file"], "source": track["source"],
-                "start": float(offset), "end": segment_end,
-                "audio_start": float(offset) - chunk["start"], "audio_end": segment_end - chunk["start"],
-                "asr_start": max(origin + turn.start, float(offset) - .6),
-                "speaker": speaker, "embedding": embedding,
-                "overlap": turn.overlap, "text": "", "done": False})
+        # Mixed speech keeps no voice: a sentence in it is attributed to no one.
+        data.setdefault("turns", []).append({"source": track["source"], "start": start, "end": end,
+            "speaker": "unknown" if turn.overlap else assigned.get((turn.start, turn.end), "unknown"),
+            "embedding": None if turn.overlap else vectors.get((turn.start, turn.end)), "overlap": turn.overlap})
     data.setdefault("diarized_chunks", []).append(chunk["file"])
 
 
@@ -304,8 +361,10 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
             data["progress"] = "Chargement de Transcribe " + config.meeting_model
             save()
             engine = create_transcriber(cfg, root)
+        waiting = {}  # source -> (cursor, ready, final) of an open sentence: decoded again only once more audio is ready
         while not cancel.is_set():
             data = read_meeting(folder / "meeting.json")
+            resume_old_meeting(data)
             recording = live and data.get("capture_state") == "recording"
             data["state"] = "processing"
             diarized = set(data.get("diarized_chunks", []))
@@ -314,18 +373,6 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
             # A little committed lookahead keeps words at WAV boundaries intact.
             available = [(c, t) for c, t in pending if not recording or
                          (c.get("closed") and data["duration"] >= c["start"] + c["duration"] + .3)]
-            if not available and not any(not s.get("done") for s in data["segments"]):
-                if not recording:
-                    data["segments"].sort(key=lambda s: (s["start"], s["source"]))
-                    unchecked = {s["id"] for s in data["segments"] if s["end"] > data.get("processed_until", 0)}
-                    flag_echoes(folder, data, {t["source"]: t for t in data["tracks"]}, unchecked)
-                    data["processed_until"] = data["duration"]
-                    break
-                if data.get("progress") != "Transcription à jour · en attente du prochain lot":
-                    data["progress"] = "Transcription à jour · en attente du prochain lot"
-                    save()
-                cancel.wait(.5)
-                continue
             for chunk, track in available[:2]:
                 if cancel.is_set():
                     break
@@ -334,65 +381,77 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
                 diarize_chunk(folder, data, chunk, track, diarizer, extractor, profiles)
                 save()
             tracks = {t["source"]: t for t in data["tracks"]}
-            previous = {}
-            changed = {s["id"] for s in data["segments"] if s.get("done") and s["end"] > data.get("processed_until", 0)}
-            data["segments"].sort(key=lambda s: (s["start"], s["source"]))
-            for segment in list(data["segments"]):
-                if cancel.is_set():
-                    break
-                if segment.get("done"):
-                    previous[segment["source"]] = segment
-                    continue
-                if engine is None:
-                    data["progress"] = "Chargement de Transcribe " + config.meeting_model
-                    save()
-                    engine = create_transcriber(cfg, root)
-                    if cancel.is_set():
+            cursors, diarized, changed = data["asr_until"], set(data.get("diarized_chunks", [])), set()
+            # Each track is transcribed on, like dictation: cut only at a sentence end, the open sentence decoded again.
+            for source, track in tracks.items():
+                turns = sorted((t for t in data.get("turns", []) if t["source"] == source), key=lambda t: t["start"])
+                ready = ready_until(track, diarized)
+                final = not recording and all(c["file"] in diarized for c in track["chunks"])
+                while not cancel.is_set():
+                    cursor = cursors.get(source, 0.0)
+                    window = next_window(turns, cursor, ready, final)
+                    if window is None:
+                        # Silence up to `ready`; half a second stays open for a word the next turn starts with.
+                        cursors[source] = max(cursor, ready if final else ready - .5)
                         break
-                data["progress"] = f"Transcription : {segment['start']:.0f}–{segment['end']:.0f} s"
-                save()
-                prior = previous.get(segment["source"])
-                timed = getattr(engine, "transcribe_timed", None)  # None from it: no word times (no torchaudio)
-                track = tracks[segment["source"]]
-                words = None
-                if timed and continues(prior, segment):
-                    origin = prior["tail_start"]
-                    words = timed(at_least_half_second(audio_window(folder, track, origin, segment["end"])))
-                if words and opens_with(words, prior["tail_text"]):
-                    # The prior's last sentence moves here, decoded whole with what follows.
-                    head = prior["text"][:len(prior["text"]) - len(prior["tail_text"])].strip()
-                    if head:
-                        prior.update(text=head, end=origin)
-                    else:
-                        data["segments"].remove(prior)
-                    changed.add(prior["id"])
-                    if segment["speaker"] == "unknown" and not segment.get("overlap"):
-                        segment["speaker"] = prior["speaker"]  # mixed speech is never given a voice
-                    segment.update(start=origin, text="".join(w for w, *_ in words).strip())
-                else:
-                    origin = segment.get("asr_start", segment["start"])
-                    audio = at_least_half_second(audio_window(folder, track, origin, segment["end"]))
+                    if waiting.get(source) == (cursor, ready, final):
+                        break
+                    start, end, closed = window
+                    if engine is None:
+                        data["progress"] = "Chargement de Transcribe " + config.meeting_model
+                        save()
+                        engine = create_transcriber(cfg, root)
+                        if cancel.is_set():
+                            break
+                    data["progress"] = f"Transcription : {start:.0f}–{end:.0f} s"
+                    save()
+                    audio = at_least_half_second(audio_window(folder, track, start, end))
+                    timed = getattr(engine, "transcribe_timed", None)  # None from it: no word times (no torchaudio)
                     words = timed(audio) if timed else None
-                    segment["text"] = "".join(w for w, *_ in words).strip() if words else engine.transcribe(audio)
-                    if prior and prior["speaker"] == segment["speaker"] and origin < prior["end"]:
-                        segment["text"] = trim_context(prior["text"], segment["text"])
-                segment["tail_start"] = None
-                if words:
-                    tail_start, tail = last_sentence(words, origin)
-                    if segment["text"].endswith(tail):
-                        segment.update(tail_start=tail_start, tail_text=tail)
-                segment["done"] = True
-                changed.add(segment["id"])
-                previous[segment["source"]] = segment
-                save()
-            if not cancel.is_set():
-                flag_echoes(folder, data, tracks, changed)
-                remaining = [c["start"] for c, _ in pending if c["file"] not in data.get("diarized_chunks", [])]
-                # A sentence still open at the end of the audio may move into the next batch: its minutes section stays open.
-                remaining += [s["tail_start"] for s in previous.values() if s.get("tail_start") is not None]
-                data["processed_until"] = min(remaining, default=data["duration"])
-                data["summary_stale"] = True
-                save()
+                    full = end - start >= WINDOW - .01
+                    if words is None and not (closed or full):
+                        waiting[source] = (cursor, ready, final)  # without word times, a passage is kept whole
+                        break
+                    if words is None:
+                        cut = end - start
+                        changed |= add_segment(data, track, turns, start, end, engine.transcribe(audio).strip())
+                    else:
+                        count, cut = commit_point(words, end - start, closed)
+                        if cut is None:
+                            waiting[source] = (cursor, ready, final)
+                            break
+                        for group in sentences(words[:count]):
+                            changed |= add_segment(data, track, turns, start + group[0][1], start + group[-1][1] + group[-1][2],
+                                                   "".join(w for w, *_ in group).strip())
+                    cursors[source] = start + cut
+                    save()
+                    if not (closed or full):
+                        # The open sentence left needs the audio that follows: decoding it alone now adds nothing.
+                        waiting[source] = (cursors[source], ready, final)
+                        break
+            data["turns"] = [t for t in data.get("turns", []) if t["end"] > cursors.get(t["source"], 0.0)]
+            if cancel.is_set():
+                break
+            if not available and not changed:
+                if not recording:
+                    data["segments"].sort(key=lambda s: (s["start"], s["source"]))
+                    unchecked = {s["id"] for s in data["segments"] if s["end"] > data.get("processed_until", 0)}
+                    flag_echoes(folder, data, tracks, unchecked)
+                    data["processed_until"] = data["duration"]
+                    break
+                if data.get("progress") != "Transcription à jour · en attente du prochain lot":
+                    data["progress"] = "Transcription à jour · en attente du prochain lot"
+                    save()
+                cancel.wait(.5)
+                continue
+            data["segments"].sort(key=lambda s: (s["start"], s["source"]))
+            flag_echoes(folder, data, tracks, changed)
+            remaining = [c["start"] for t in data["tracks"] for c in t["chunks"] if c["file"] not in diarized]
+            # An open sentence holds its track back: its minutes section stays open until it is complete.
+            remaining += [cursors.get(t["source"], 0.0) for t in data["tracks"] if t["chunks"]]
+            data["processed_until"] = min(remaining, default=data["duration"])
+            data["summary_stale"] = True
+            save()
         data["state"] = "cancelled" if cancel.is_set() else "ready"
         data["transcription_state"] = data["state"]
         data["progress"] = "Transcription prête" if data["state"] == "ready" else "Traitement interrompu, reprise possible"

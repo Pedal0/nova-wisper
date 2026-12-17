@@ -15,7 +15,7 @@ from wisper.meeting_models import EMBEDDING_MODEL
 from wisper.meeting_store import (VoiceProfiles, create_meeting, delete_meeting, edit_segment, enrollment_vectors,
                                  local_audio, match_voice, meetings, read_json, read_meeting, recover_meeting, write_json)
 from wisper.meeting_summary import generate_minutes, minutes_html, minutes_text, request_parts, validate_minutes
-from wisper.meeting_worker import audio_window, collapse_overlaps, echo_pair, read_audio, run_meeting, speaker_for, trim_context
+from wisper.meeting_worker import audio_window, collapse_overlaps, echo_pair, read_audio, run_meeting, speaker_for
 
 
 def document():
@@ -187,8 +187,6 @@ def test_overlap_and_echo_are_conservative():
     audio = rng.normal(size=32000).astype(np.float32)
     assert echo_pair(a, b, audio, audio * .2)
     assert not echo_pair(a, b, audio, rng.normal(size=32000).astype(np.float32))
-    assert trim_context("Nous validons le projet", "le projet pour demain.") == "pour demain."
-    assert trim_context("oui", "oui oui") == "oui oui"
 
 
 def test_worker_falls_back_resumes_and_keeps_edits(tmp_path, monkeypatch):
@@ -220,7 +218,8 @@ def test_worker_cancellation_keeps_completed_passages(tmp_path, monkeypatch):
     data = read_json(folder / "meeting.json")
     track = {"source": "system", "rate": 16000, "channels": 1, "chunks": []}
     writer = TrackWriter(folder, track, lambda: None, seconds=2)
-    writer.append(np.full(64000, 1000, dtype=np.int16).tobytes(), 0)
+    voice = np.full(32000, 1000, dtype=np.int16)
+    writer.append(np.concatenate([voice, np.zeros(96000, dtype=np.int16), voice]).tobytes(), 0)  # two passages, 6 s apart
     writer.close()
     data["tracks"] = [track]
     write_json(folder / "meeting.json", data)
@@ -235,11 +234,11 @@ def test_worker_cancellation_keeps_completed_passages(tmp_path, monkeypatch):
     run_meeting(folder, tmp_path, Config(), cancel)
     result = read_json(folder / "meeting.json")
     assert result["state"] == "cancelled"
-    assert [s["done"] for s in result["segments"]] == [True, False]
+    assert [s["text"] for s in result["segments"]] == ["Passage terminé"]
     cancel.clear()
     run_meeting(folder, tmp_path, Config(), cancel)
     assert len(calls) == 2
-    assert all(s["done"] for s in read_json(folder / "meeting.json")["segments"])
+    assert [s["text"] for s in read_json(folder / "meeting.json")["segments"]] == ["Passage terminé"] * 2
 
 
 def test_resuming_keeps_manual_text_and_echo_inclusion(tmp_path, monkeypatch):

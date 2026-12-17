@@ -10,8 +10,9 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
-from wisper.meeting_capture import TrackWriter
-from wisper.meeting_store import create_meeting, read_json
+from wisper.meetings.capture.track_writer.track_writer import TrackWriter
+from wisper.meetings.store.create_meeting import create_meeting
+from wisper.meetings.store.read_json import read_json
 from wisper.shared.files.write_json import write_json
 
 

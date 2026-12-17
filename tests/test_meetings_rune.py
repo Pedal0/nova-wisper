@@ -5,7 +5,8 @@ import time
 import pytest
 
 from wisper.config.config import Config
-from wisper.meeting_store import create_meeting, read_json
+from wisper.meetings.store.create_meeting import create_meeting
+from wisper.meetings.store.read_json import read_json
 from wisper.shared.files.write_json import write_json
 from wisper.meetings.manager.meeting_manager.meeting_manager import MeetingManager
 

@@ -1,5 +1,5 @@
 def model_statuses(root) -> str:
-    from wisper.meeting_models import DIRECTORY
+    from wisper.meetings.speaker_models.constants import DIRECTORY
     from wisper.engines.assets.cohere_dir import cohere_dir
     from wisper.engines.assets.validate_model import validate_model
     statuses = []

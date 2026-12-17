@@ -1,4 +1,4 @@
-from wisper.meeting_store import delete_meeting
+from wisper.meetings.store.delete_meeting import delete_meeting
 
 
 def _delete_now(self, folder):

@@ -9,8 +9,12 @@ import numpy as np
 import pytest
 
 from wisper.config.config import Config
-from wisper.meeting_capture import MeetingRecorder, TrackWriter
-from wisper.meeting_store import create_meeting, read_json, read_meeting, recover_meeting
+from wisper.meetings.capture.meeting_recorder.meeting_recorder import MeetingRecorder
+from wisper.meetings.capture.track_writer.track_writer import TrackWriter
+from wisper.meetings.store.create_meeting import create_meeting
+from wisper.meetings.store.read_json import read_json
+from wisper.meetings.store.read_meeting import read_meeting
+from wisper.meetings.store.recover_meeting import recover_meeting
 from wisper.shared.files.write_json import write_json
 from wisper.meeting_summary import generate_minutes, follow_minutes
 from wisper.meeting_worker import continues, diarize_chunk, run_meeting

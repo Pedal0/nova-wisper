@@ -1,7 +1,8 @@
 from tkinter import messagebox, simpledialog
 
-from wisper.meeting_models import EMBEDDING_MODEL
-from wisper.meeting_store import VoiceProfiles, enrollment_vectors
+from wisper.meetings.speaker_models.constants import EMBEDDING_MODEL
+from wisper.meetings.voices.voice_profiles.voice_profiles import VoiceProfiles
+from wisper.meetings.voices.enrollment_vectors import enrollment_vectors
 from wisper.shared.files.write_json import write_json
 
 

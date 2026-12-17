@@ -1,5 +1,5 @@
 from wisper.meeting_summary import minutes_html
-from wisper.meeting_store import read_meeting
+from wisper.meetings.store.read_meeting import read_meeting
 
 
 def _copy(self):

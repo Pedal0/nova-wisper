@@ -3,7 +3,8 @@ import threading
 import tkinter as tk
 
 from wisper.meetings.manager.stand_ins._var import _Var
-from wisper.meeting_store import meetings, recover_meeting
+from wisper.meetings.store.meetings import meetings
+from wisper.meetings.store.recover_meeting import recover_meeting
 
 
 def __init__(self, schedule, tk_root, root, get_config, resources, on_change=lambda: None, publish=None):

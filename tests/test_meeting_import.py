@@ -8,7 +8,7 @@ import pytest
 
 from wisper.config.config import Config
 from wisper.meeting_import import import_meeting
-from wisper.meeting_store import read_meeting
+from wisper.meetings.store.read_meeting import read_meeting
 from wisper.meeting_summary import generate_minutes, minutes_text, transcript_text
 
 
@@ -121,7 +121,7 @@ def test_audio_is_streamed_into_complete_lots_and_source_is_untouched(tmp_path, 
         for _ in range(123):
             wav.writeframesraw(block)
     size = source.stat().st_size
-    from wisper.meeting_capture import TrackWriter
+    from wisper.meetings.capture.track_writer.track_writer import TrackWriter
     sizes = []
     class BoundedWriter(TrackWriter):
         def append(self, pcm, start):

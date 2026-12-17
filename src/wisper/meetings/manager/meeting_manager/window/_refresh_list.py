@@ -1,4 +1,5 @@
-from wisper.meeting_store import meetings, read_meeting
+from wisper.meetings.store.meetings import meetings
+from wisper.meetings.store.read_meeting import read_meeting
 
 
 def _refresh_list(self):

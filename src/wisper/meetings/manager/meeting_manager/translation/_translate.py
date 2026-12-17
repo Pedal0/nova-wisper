@@ -1,7 +1,7 @@
 from tkinter import ttk
 import tkinter as tk
 
-from wisper.meeting_store import read_meeting
+from wisper.meetings.store.read_meeting import read_meeting
 from wisper.windows_ui import window
 
 

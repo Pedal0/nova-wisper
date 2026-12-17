@@ -1,6 +1,7 @@
 import time
 
-from wisper.meeting_store import read_json, read_meeting
+from wisper.meetings.store.read_json import read_json
+from wisper.meetings.store.read_meeting import read_meeting
 
 
 def _refresh_selected(self):

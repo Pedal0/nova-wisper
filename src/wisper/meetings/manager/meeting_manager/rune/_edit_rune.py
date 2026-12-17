@@ -1,6 +1,7 @@
 import uuid
 
-from wisper.meeting_store import edit_segment, read_meeting
+from wisper.meetings.store.edit_segment import edit_segment
+from wisper.meetings.store.read_meeting import read_meeting
 from wisper.shared.files.write_json import write_json
 
 

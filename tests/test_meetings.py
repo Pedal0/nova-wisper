@@ -12,10 +12,20 @@ from wisper.config.config import Config
 from wisper.config.load_config import load_config
 from wisper.config.save_config import save_config
 from wisper.shared.html_clipboard.cf_html import cf_html
-from wisper.meeting_capture import MeetingRecorder, TrackWriter
-from wisper.meeting_models import EMBEDDING_MODEL
-from wisper.meeting_store import (VoiceProfiles, create_meeting, delete_meeting, edit_segment, enrollment_vectors,
-                                 local_audio, match_voice, meetings, read_json, read_meeting, recover_meeting)
+from wisper.meetings.capture.meeting_recorder.meeting_recorder import MeetingRecorder
+from wisper.meetings.capture.track_writer.track_writer import TrackWriter
+from wisper.meetings.speaker_models.constants import EMBEDDING_MODEL
+from wisper.meetings.voices.voice_profiles.voice_profiles import VoiceProfiles
+from wisper.meetings.store.create_meeting import create_meeting
+from wisper.meetings.store.delete_meeting import delete_meeting
+from wisper.meetings.store.edit_segment import edit_segment
+from wisper.meetings.voices.enrollment_vectors import enrollment_vectors
+from wisper.meetings.store.local_audio import local_audio
+from wisper.meetings.voices.match_voice import match_voice
+from wisper.meetings.store.meetings import meetings
+from wisper.meetings.store.read_json import read_json
+from wisper.meetings.store.read_meeting import read_meeting
+from wisper.meetings.store.recover_meeting import recover_meeting
 from wisper.shared.files.write_json import write_json
 from wisper.meeting_summary import generate_minutes, minutes_html, minutes_text, request_parts, validate_minutes
 from wisper.meeting_worker import audio_window, collapse_overlaps, echo_pair, read_audio, run_meeting, speaker_for, trim_context
@@ -68,7 +78,7 @@ def test_checkpoint_read_retries_transient_lock_but_propagates_persistent_error(
             raise PermissionError("checkpoint locked")
         return read(source, **kwargs)
     monkeypatch.setattr(Path, "read_text", locked)
-    monkeypatch.setattr("wisper.meeting_store.time.sleep", lambda seconds: None)
+    monkeypatch.setattr("wisper.meetings.store.read_json.time.sleep", lambda seconds: None)
     if failures == 20:
         with pytest.raises(PermissionError, match="checkpoint locked"):
             read_json(path)

@@ -11,8 +11,13 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from wisper.meeting_models import EMBEDDING_MODEL, validate_speaker_models
-from wisper.meeting_store import VoiceProfiles, local_audio, match_voice, normalized, read_meeting
+from wisper.meetings.speaker_models.constants import EMBEDDING_MODEL
+from wisper.meetings.speaker_models.validate_speaker_models import validate_speaker_models
+from wisper.meetings.voices.voice_profiles.voice_profiles import VoiceProfiles
+from wisper.meetings.store.local_audio import local_audio
+from wisper.meetings.voices.match_voice import match_voice
+from wisper.meetings.voices.normalized import normalized
+from wisper.meetings.store.read_meeting import read_meeting
 from wisper.shared.files.write_json import write_json
 
 

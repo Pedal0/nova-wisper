@@ -2,7 +2,8 @@ import shutil
 import threading
 import time
 
-from wisper.meeting_capture import MeetingRecorder, devices
+from wisper.meetings.capture.meeting_recorder.meeting_recorder import MeetingRecorder
+from wisper.meetings.capture.devices import devices
 from wisper.meetings.manager.constants import PREFLIGHT_NOTICE
 
 

@@ -2,7 +2,8 @@ from tkinter import simpledialog, ttk
 import tkinter as tk
 import uuid
 
-from wisper.meeting_store import edit_segment, read_meeting
+from wisper.meetings.store.edit_segment import edit_segment
+from wisper.meetings.store.read_meeting import read_meeting
 from wisper.windows_ui import text_area, window
 from wisper.shared.files.write_json import write_json
 

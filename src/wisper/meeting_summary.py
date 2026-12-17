@@ -331,7 +331,8 @@ def generate_minutes(data: dict, config, key: str, cancel, progress=lambda value
 
 def follow_minutes(folder, config, key, cancel, progress, approve):
     """Prepare confirmed sections alongside ASR, then only summarize the remaining tail."""
-    from wisper.meeting_store import read_json, read_meeting
+    from wisper.meetings.store.read_json import read_json
+    from wisper.meetings.store.read_meeting import read_meeting
     from wisper.shared.files.write_json import write_json
     path = folder / "minutes-cache.json"
     cache = read_json(path) if path.exists() else {"version": 1, "entries": {}}

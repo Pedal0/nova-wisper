@@ -1,5 +1,5 @@
-from wisper.meeting_capture import MeetingRecorder
-from wisper.meeting_store import create_meeting
+from wisper.meetings.capture.meeting_recorder.meeting_recorder import MeetingRecorder
+from wisper.meetings.store.create_meeting import create_meeting
 
 
 def _start_recording(self, title, microphone, output, live_minutes=False):

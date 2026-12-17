@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from wisper.meeting_models import EMBEDDING_MODEL
+from wisper.meetings.speaker_models.constants import EMBEDDING_MODEL
 from wisper.meeting_worker import speaker_for
 
 

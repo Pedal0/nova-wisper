@@ -1,4 +1,4 @@
-from wisper.meeting_store import local_audio
+from wisper.meetings.store.local_audio import local_audio
 
 
 def _listen(self):

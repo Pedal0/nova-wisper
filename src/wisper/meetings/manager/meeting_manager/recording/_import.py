@@ -2,7 +2,7 @@ from pathlib import Path
 from tkinter import filedialog
 import threading
 
-from wisper.meeting_store import read_meeting
+from wisper.meetings.store.read_meeting import read_meeting
 
 
 def _import(self, path=None):

@@ -1,6 +1,6 @@
 import time
 
-from wisper.meeting_store import read_meeting
+from wisper.meetings.store.read_meeting import read_meeting
 
 
 def _tick(self):

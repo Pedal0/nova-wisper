@@ -73,23 +73,24 @@ def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, mo
         writer.close()
 
 
-def test_diarization_pads_native_windows_without_extending_audio_timestamps(tmp_path, monkeypatch):
-    samples = np.ones(round(10.9 * 16000), dtype=np.float32)
-    monkeypatch.setattr("wisper.meeting_worker.audio_window", lambda *args: samples)
+def test_diarization_reads_each_file_alone_in_one_10s_window(tmp_path, monkeypatch):
+    requested = []
+    def window(folder, track, start, end):
+        requested.append((start, end))
+        return np.ones(round((end - start) * 16000), dtype=np.float32)
+    monkeypatch.setattr("wisper.meeting_worker.audio_window", window)
     received = []
     def process(audio):
         received.append(audio)
         return SimpleNamespace(sort_by_start_time=lambda: [
             SimpleNamespace(start=8, end=11, speaker=0), SimpleNamespace(start=15, end=19, speaker=1)])
     data = {"segments": [], "speakers": {}, "warnings": []}
-    chunk = {"start": 560, "duration": 10, "file": "system-00056.wav"}
-    diarize_chunk(tmp_path, data, chunk, {"source": "system"}, SimpleNamespace(process=process), None, {})
-    assert len(received[0]) == 20 * 16000
-    np.testing.assert_array_equal(received[0][:len(samples)], samples)
-    assert not received[0][len(samples):].any()
-    assert len(data["turns"]) == 1
-    assert data["turns"][0]["start"] == pytest.approx(567.4)
-    assert data["turns"][0]["end"] == 570
+    diarize = lambda chunk: diarize_chunk(tmp_path, data, chunk, {"source": "system"}, SimpleNamespace(process=process), None, {})
+    diarize({"start": 560, "duration": 10, "file": "system-00056.wav"})
+    assert requested == [(560, 570)] and len(received[0]) == 10 * 16000  # no silence: one window, not two
+    assert [(t["start"], t["end"]) for t in data["turns"]] == [(568, 570)]  # turns stay inside the file
+    diarize({"start": 570, "duration": 6.5, "file": "system-00057.wav"})
+    assert len(received[1]) == 10 * 16000 and not received[1][104000:].any()  # a shorter last file is padded
 
 
 def test_capture_checkpoint_never_overwrites_transcription_and_recovery_keeps_both(tmp_path):

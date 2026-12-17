@@ -237,15 +237,17 @@ def echo_pair(a: dict, b: dict, first: np.ndarray, second: np.ndarray) -> bool:
 
 
 def diarize_chunk(folder, data, chunk, track, diarizer, extractor, profiles):
-    origin = max(0, chunk["start"] - .6)
+    # The file alone: a passage is decoded across files, so turns need no context around them, and a 10 s file
+    # fills one diarization window exactly (any audio past it would cost a whole second window).
+    origin = chunk["start"]
     finish = chunk["start"] + chunk["duration"]
-    samples = audio_window(folder, track, origin, finish + .3)
+    samples = audio_window(folder, track, origin, finish)
     turns = []
     if samples.size >= 8000 and np.max(np.abs(samples), initial=0) >= .0001:
         try:
             if diarizer is None:
                 raise RuntimeError("Voix indisponibles")
-            # Sherpa 1.13.2 can crash on an incomplete 10 s window following silence.
+            # Sherpa 1.13.2 can crash on an incomplete 10 s window following silence: a shorter last file is padded.
             padded = np.pad(samples, (0, (-samples.size) % 160000))
             turns = diarizer.process(padded).sort_by_start_time()
         except Exception:

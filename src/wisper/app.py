@@ -336,7 +336,7 @@ def main() -> int:
     exe = Path(sys.executable) if getattr(sys, "frozen", False) else _root() / "dist" / "Nova" / "Nova.exe"
     overlay.create_window()
     tk_root = tk_host.root if tk_host else overlay._root
-    from wisper.meetings import MeetingManager
+    from wisper.meetings.manager.meeting_manager.meeting_manager import MeetingManager
     from wisper.settings.settings_window.settings_window import SettingsWindow
     meetings_manager = MeetingManager(schedule_tk, tk_root, _root(), lambda: cfg, resources,
                                      on_change=lambda: tray.refresh(),

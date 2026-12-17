@@ -7,7 +7,7 @@ import pytest
 from wisper.config.config import Config
 from wisper.meeting_store import create_meeting, read_json
 from wisper.shared.files.write_json import write_json
-from wisper.meetings import MeetingManager
+from wisper.meetings.manager.meeting_manager.meeting_manager import MeetingManager
 
 
 class Root:
@@ -114,7 +114,8 @@ def test_delete_needs_an_explicit_confirmation(tmp_path, monkeypatch):
 def test_recording_starts_only_with_consent(tmp_path, monkeypatch):
     published, started = [], []
     m = manager(tmp_path, monkeypatch, published)
-    monkeypatch.setattr("wisper.meetings.devices", lambda: ([{"name": "Micro A"}], [{"name": "Casque"}]))
+    for reader in ("recording._preflight", "rune._preflight_rune"):
+        monkeypatch.setattr("wisper.meetings.manager.meeting_manager." + reader + ".devices", lambda: ([{"name": "Micro A"}], [{"name": "Casque"}]))
     monkeypatch.setattr(m, "_background", lambda job, done=lambda value: None, failed=None, wait_on_close=True: done(job()))
     monkeypatch.setattr(m, "_start_recording", lambda *args, **kwargs: started.append((args, kwargs)))
     m._open()

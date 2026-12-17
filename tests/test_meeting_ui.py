@@ -9,7 +9,7 @@ import pytest
 from wisper.config.config import Config
 from wisper.meeting_store import create_meeting, read_json
 from wisper.shared.files.write_json import write_json
-from wisper.meetings import MeetingManager
+from wisper.meetings.manager.meeting_manager.meeting_manager import MeetingManager
 
 
 @pytest.fixture
@@ -54,7 +54,8 @@ def test_level_probe_never_acquires_resources_on_tk_thread(root, tmp_path, monke
     monkeypatch.setattr(manager, "resources", calls.append)
     stopped = threading.Event()
     probe = SimpleNamespace(levels={"microphone": 0, "system": 0}, start=lambda: None, stop=stopped.set)
-    monkeypatch.setattr("wisper.meetings.MeetingRecorder", lambda *args: probe)
+    for reader in ("recording._preflight", "recording._start_recording", "rune._preflight_rune"):
+        monkeypatch.setattr("wisper.meetings.manager.meeting_manager." + reader + ".MeetingRecorder", lambda *args: probe)
     manager._preflight()
     def widgets(widget):
         for child in widget.winfo_children():
@@ -136,7 +137,7 @@ def test_import_transcript_runs_in_background_and_opens_minutes_without_asr(root
     source = tmp_path / "teams.txt"
     source.write_text("Alice: Préparer le document.", encoding="utf-8")
     jobs, errors = [], []
-    monkeypatch.setattr("wisper.meetings.filedialog.askopenfilename", lambda **kwargs: str(source))
+    monkeypatch.setattr("tkinter.filedialog.askopenfilename", lambda **kwargs: str(source))
     monkeypatch.setattr(manager, "_background", lambda job, done, failed: jobs.append((job, done, failed)))
     monkeypatch.setattr(manager, "_launch", lambda *args, **kwargs: pytest.fail("Text must skip ASR"))
     monkeypatch.setattr(manager, "_error", errors.append)
@@ -161,7 +162,7 @@ def test_import_cancel_releases_ui_and_media_import_launches_existing_worker(roo
     source = tmp_path / "teams.txt"
     source.write_text("Texte", encoding="utf-8")
     jobs, launches = [], []
-    monkeypatch.setattr("wisper.meetings.filedialog.askopenfilename", lambda **kwargs: str(source))
+    monkeypatch.setattr("tkinter.filedialog.askopenfilename", lambda **kwargs: str(source))
     monkeypatch.setattr(manager, "_background", lambda job, done, failed: jobs.append((job, done, failed)))
     monkeypatch.setattr(manager, "_launch", launches.append)
     manager._import()
@@ -265,7 +266,7 @@ def test_translation_uses_edits_reopens_and_exports_localized_html(root, tmp_pat
     assert any("antérieure" in w.cget("text") for w in viewer.winfo_children() if w.winfo_class() == "TLabel")
     monkeypatch.setattr("wisper.shared.html_clipboard.copy_html.copy_html", lambda html, text, hwnd: copied.append((html, text)))
     output = tmp_path / "translation.html"
-    monkeypatch.setattr("wisper.meetings.filedialog.asksaveasfilename", lambda **kwargs: str(output))
+    monkeypatch.setattr("tkinter.filedialog.asksaveasfilename", lambda **kwargs: str(output))
     buttons = next(w for w in viewer.winfo_children() if w.winfo_class() == "TFrame")
     for button in buttons.winfo_children():
         button.invoke()

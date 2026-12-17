@@ -418,7 +418,7 @@ def test_capture_native_channels_silent_loopback_and_idempotent_stop(tmp_path, m
 
 
 def test_shutdown_waits_for_recording_start_and_finalizes_it():
-    from wisper.meetings import MeetingManager
+    from wisper.meetings.manager.meeting_manager.meeting_manager import MeetingManager
     manager = MeetingManager.__new__(MeetingManager)
     manager._closing = threading.Event()
     manager.cancel = threading.Event()

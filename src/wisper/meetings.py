@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import uuid
 
 from wisper.meeting_capture import MeetingRecorder, devices
-from wisper.meeting_store import (VoiceProfiles, create_meeting, delete_meeting, edit_segment, local_audio, meetings,
+from wisper.meeting_store import (VoiceProfiles, create_meeting, delete_meeting, edit_segment, meetings,
                                  enrollment_vectors, read_json, read_meeting, recover_meeting, user_data_dir, write_json)
 from wisper.meeting_models import EMBEDDING_MODEL
 from wisper.meeting_summary import follow_minutes, minutes_html, minutes_text, translate_minutes
@@ -879,13 +879,13 @@ class MeetingManager:
             data, segment = self._selected_segment()
             if not segment.get("file"):
                 raise ValueError("Ce passage provient d’une transcription importée, sans audio associé.")
-            path = local_audio(self.selected, segment["file"])
-            start, end = segment["audio_start"], segment["audio_end"]
+            folder = self.selected
+            track = next(t for t in data["tracks"] if t["source"] == segment["source"])
             def play():
                 import sounddevice as sd
-                from wisper.meeting_worker import read_audio
-                samples, rate = read_audio(path, start, end)
-                sd.play(samples, rate, blocking=True)
+                from wisper.meeting_worker import audio_window
+                # A passage can run over several 10 s files.
+                sd.play(audio_window(folder, track, segment["start"], segment["end"]), 16000, blocking=True)
             self._background(play)
         except (ValueError, OSError) as exc:
             self._error(exc)

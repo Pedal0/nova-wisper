@@ -28,7 +28,7 @@ def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, mo
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
     def checkpoint(path, data):
         write_json(path, data)
-        count = sum(s.get("done", False) for s in data["segments"])
+        count = len(data.get("diarized_chunks", []))
         if count:
             checkpoints[count - 1].set()
     monkeypatch.setattr("wisper.meeting_worker.write_json", checkpoint)
@@ -49,25 +49,24 @@ def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, mo
         assert checkpoints[0].wait(10)
         first = read_meeting(folder / "meeting.json")
         assert first["state"] == "recording" and worker.is_alive()
-        assert len(first["segments"]) == 1  # The half-written second WAV is not diarized.
-        first_id = first["segments"][0]["id"]
+        assert first["diarized_chunks"] == [track["chunks"][0]["file"]]  # The half-written second WAV is not diarized.
         capture["duration"] = 2.5
         writer.append(np.full(16000, 1000, dtype="<i2").tobytes(), 1.5)
         save_capture()
         assert checkpoints[1].wait(10)
-        assert len(read_meeting(folder / "meeting.json")["segments"]) == 2
+        # Without word times a passage still being spoken is kept whole, not cut at the file boundary.
+        assert read_meeting(folder / "meeting.json")["segments"] == []
         writer.close()
         capture["state"] = "recorded"
         save_capture()
         worker.join(10)
         result = read_meeting(folder / "meeting.json")
         assert not worker.is_alive() and result["state"] == "ready"
-        assert len(result["segments"]) == 3 and result["segments"][0]["id"] == first_id
-        assert result["segments"][-1]["end"] == 2.5
-        assert len(loads) == len(unloads) == 1 and len(decodes) == 3
+        assert [(s["text"], s["start"], s["end"]) for s in result["segments"]] == [("Passage numéro 1", 0, 2.5)]
+        assert len(loads) == len(unloads) == 1 and len(decodes) == 1
         assert result["processed_until"] == 2.5
         run_meeting(folder, tmp_path, Config(), threading.Event())
-        assert len(loads) == 1 and len(decodes) == 3
+        assert len(loads) == 1 and len(decodes) == 1
     finally:
         cancel.set()
         worker.join(10)

@@ -194,8 +194,9 @@ def resume_old_meeting(data: dict) -> None:
         # From the first untranscribed passage: a passage corrected by hand after it may then appear twice, none is lost.
         cursor = min(waiting) if waiting else max((s["end"] for s in own if s.get("done")), default=0.0)
         data["asr_until"][track["source"]] = cursor
-        late = {c["file"] for c in track["chunks"] if c["start"] + c["duration"] > cursor}
-        data["diarized_chunks"] = [f for f in data.get("diarized_chunks", []) if f not in late]
+        if waiting:  # a finished meeting is left as it is: all its speech was already in passages
+            late = {c["file"] for c in track["chunks"] if c["start"] + c["duration"] > cursor}
+            data["diarized_chunks"] = [f for f in data.get("diarized_chunks", []) if f not in late]
     data["segments"] = [s for s in data["segments"] if s.get("done", True) or s.get("text")]
 
 
@@ -407,8 +408,11 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
                     audio = at_least_half_second(audio_window(folder, track, start, end))
                     timed = getattr(engine, "transcribe_timed", None)  # None from it: no word times (no torchaudio)
                     words = timed(audio) if timed else None
+                    full = end - start >= WINDOW - .01
+                    if words is None and not (closed or full):
+                        waiting[source] = (cursor, ready, final)  # without word times, a passage is kept whole
+                        break
                     if words is None:
-                        # shortcut: without word times a passage is committed whole at the window end; needs torchaudio otherwise.
                         cut = end - start
                         changed |= add_segment(data, track, turns, start, end, engine.transcribe(audio).strip())
                     else:
@@ -421,6 +425,10 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
                                                    "".join(w for w, *_ in group).strip())
                     cursors[source] = start + cut
                     save()
+                    if not (closed or full):
+                        # The open sentence left needs the audio that follows: decoding it alone now adds nothing.
+                        waiting[source] = (cursors[source], ready, final)
+                        break
             data["turns"] = [t for t in data.get("turns", []) if t["end"] > cursors.get(t["source"], 0.0)]
             if cancel.is_set():
                 break

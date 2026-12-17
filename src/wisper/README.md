@@ -17,7 +17,7 @@ The Nova push-to-talk dictation app: hotkey, microphone, local transcription, te
 - `notes/` — voice notes storage, notepad window and Rune publishing.
 - `overlay/` — the recording overlay and halo.
 - `rune_tray.py` — tray menu in the Rune UI.
-- `settings.py` — the Tk settings window.
+- `settings/` — the Paramètres window: settings tables, model statuses and the window class.
 - `shared/` — helpers used by several parts: files, HTTP, API key, logging, clipboard, startup entry.
 - `tk_host.py` — withdrawn Tk root on its own thread for tkinter windows.
 - `tray.py` — system tray icon.

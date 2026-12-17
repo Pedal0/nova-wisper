@@ -337,7 +337,7 @@ def main() -> int:
     overlay.create_window()
     tk_root = tk_host.root if tk_host else overlay._root
     from wisper.meetings import MeetingManager
-    from wisper.settings import SettingsWindow
+    from wisper.settings.settings_window.settings_window import SettingsWindow
     meetings_manager = MeetingManager(schedule_tk, tk_root, _root(), lambda: cfg, resources,
                                      on_change=lambda: tray.refresh(),
                                      publish=(lambda state: ui.send("meetings", **state)) if ui else None)

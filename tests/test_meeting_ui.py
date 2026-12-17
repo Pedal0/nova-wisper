@@ -208,8 +208,9 @@ def test_translation_saves_separately_and_failure_keeps_previous_version(root, t
 
 
 def test_settings_has_no_language_choice_for_automatic_speech_or_minutes(root, tmp_path, monkeypatch):
-    from wisper.settings import SettingsWindow
-    monkeypatch.setattr("wisper.settings.load_api_key", lambda url: "")
+    from wisper.settings.settings_window.settings_window import SettingsWindow
+    for module in ("public_state", "_apply", "_open"):
+        monkeypatch.setattr(f"wisper.settings.settings_window.{module}.load_api_key", lambda url: "")
     manager = SettingsWindow(lambda fn: fn(), tmp_path / "config.yaml", Config, lambda cfg: None, tmp_path, lambda: None, lambda: None)
     manager._open()
     assert "language" not in manager.variables and "meeting_language" not in manager.variables

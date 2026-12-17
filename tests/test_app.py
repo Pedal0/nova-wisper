@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("winreg")
-from wisper import app, meetings, settings, tray
+from wisper import app, meetings, tray
+from wisper.settings.settings_window import settings_window
 from wisper.shared import acquire_instance as instance
 from wisper.config.config import Config
 from wisper.config.load_config import load_config
@@ -112,7 +113,7 @@ def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkey
     def make_settings(*args, **kwargs):
         callbacks["apply_config"] = args[3]
         return SimpleNamespace(open_window=lambda: None, close=lambda: None)
-    monkeypatch.setattr(settings, "SettingsWindow", make_settings)
+    monkeypatch.setattr(settings_window, "SettingsWindow", make_settings)
     monkeypatch.setattr(tray, "TrayApp", make_tray)
     assert app.main() == 0
 

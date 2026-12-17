@@ -3,9 +3,9 @@
 
 use rune::{Cx, El, ScrollSpec, TextEdit, col, el, row, text, text_input};
 
-use crate::notes::button;
 use crate::protocol::{MeetingsState, Out, Segment, emit};
 use crate::theme;
+use crate::widgets::button;
 
 #[derive(Default)]
 pub struct Meetings {

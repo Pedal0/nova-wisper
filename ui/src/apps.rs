@@ -6,9 +6,10 @@ use std::path::Path;
 
 use rune::{Cx, El, FileDialogOptions, Pixels, ScrollSpec, TextEdit, col, el, row, text, text_input};
 
-use crate::notes::{TRASH, button, icon_button};
 use crate::protocol::{AppEntry, AppsState, Out, Status, emit};
 use crate::theme;
+use crate::widgets::constants::TRASH;
+use crate::widgets::{button, icon_button};
 use crate::win_icons::{exe_description, exe_icon_rgba};
 
 pub struct Adding {

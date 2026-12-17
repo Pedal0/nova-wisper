@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use rune::{Color, Cx, El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
+use rune::{Cx, El, FileDialogOptions, ScrollSpec, TextEdit, col, el, row, text, text_input};
 
-use crate::notes::button;
 use crate::protocol::{Out, Section, SettingsState, Status, Value, emit};
 use crate::theme;
+use crate::widgets::{button, switch};
 
 const HINT: &str = "Réunions/API : prochaine utilisation. Dictée/raccourci : redémarrer Nova.";
 
@@ -111,14 +111,6 @@ fn choice_label(value: &str) -> String {
         other => other,
     }
     .to_string()
-}
-
-pub fn switch<S: 'static>(on: bool, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    let knob = el().size(16.0, 16.0).radius(8.0).fill(Color::WHITE);
-    let track = row().w(36.0).h(20.0).px(2.0).radius(10.0).center_y()
-        .fill(if on { theme::action() } else { theme::panel_hover() })
-        .role("switch").label(label.to_string()).on_press_tx(f);
-    if on { track.justify_end().child(knob) } else { track.child(knob) }
 }
 
 fn segmented(key: &str, current: &str, choices: &[String]) -> El {

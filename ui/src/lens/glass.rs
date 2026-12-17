@@ -1,36 +1,10 @@
-//! Liquid-glass lenses: each `El::effect(LENS)` slot becomes a rune-fx lens that refracts and magnifies what
-//! Rune drew under it (tab labels), after the compositor of Rune's showreel example.
-
-use rune::compose::{Compositor, DeviceKey, Frame};
+use rune::compose::{Compositor, Frame};
 use rune::render::{EffectPhase, EffectSite, KIND_EFFECT};
-use rune::{El, wgpu};
-use rune_fx::{Fx, FxFrame, FxLayer, FxOptions, FxRenderer, FxSlot, LensParams, Shape};
+use rune_fx::{Fx, FxFrame, FxLayer, FxOptions, FxRenderer, FxSlot, Shape};
 
-const LENS: u32 = 10;
-
-/// A glass lens over the selected tab or choice, flying with the chip under it (`theme::indicator`).
-/// Place it before the label: the label stays sharp on top at rest; in flight the lens draws above
-/// the whole window and bends the labels it crosses.
-pub fn lens(id: impl Into<String>, radius: f32) -> El {
-    rune::effect(LENS)
-        .effect_backdrop(true)
-        .key("lens")
-        .radius(radius)
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .matched(id)
-        .matched_motion(crate::theme::GLIDE)
-}
-
-fn params() -> LensParams {
-    LensParams { bevel: 9.0, depth: 16.0, dispersion: 0.14, magnification: 1.12, frost: 0.0, ..Default::default() }
-}
-
-struct Cache {
-    device_key: DeviceKey,
-    format: wgpu::TextureFormat,
-    fx: FxRenderer,
-    compiled: usize,
-}
+use super::cache::Cache;
+use super::constants::LENS;
+use super::params::params;
 
 /// The windows' compositor: Rune draws the window as usual and every lens slot gets its rune-fx pass.
 #[derive(Default)]

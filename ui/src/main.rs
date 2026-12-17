@@ -10,6 +10,7 @@ mod protocol;
 mod settings;
 mod theme;
 mod tray;
+mod widgets;
 mod win_icons;
 
 use std::io::BufRead;

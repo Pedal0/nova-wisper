@@ -1,26 +1,11 @@
 //! The Notes window: notes dictated with "nova note …", newest first; Python owns notes.json.
 
-use rune::{Cx, El, Icon, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer, text, text_input};
+use rune::{Cx, El, ScrollSpec, TextEdit, col, row, spacer, text, text_input};
 
 use crate::protocol::{Note, Out, emit};
 use crate::theme;
-
-// Lucide glyphs (ISC), drawn in the current colour.
-pub static COPY: Icon = Icon {
-    name: "copy",
-    view: 24.0,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g>"#,
-};
-pub static PENCIL: Icon = Icon {
-    name: "pencil",
-    view: 24.0,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"/>"#,
-};
-pub static TRASH: Icon = Icon {
-    name: "trash",
-    view: 24.0,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 11v6m4-6v6m5-11v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>"#,
-};
+use crate::widgets::constants::{COPY, PENCIL, TRASH};
+use crate::widgets::{button, icon_button};
 
 const HINT: &str = "Dis « nova note » puis ton texte.";
 
@@ -59,34 +44,6 @@ impl Notes {
         let text = self.edit.text.trim().to_string();
         (!text.is_empty()).then_some(Out::NoteEdit { id, text })
     }
-}
-
-/// A small icon button that shows its name to screen readers and on hover.
-pub fn icon_button<S: 'static>(glyph: &'static Icon, label: &'static str, danger: bool, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    el().size(26.0, 22.0)
-        .radius(6.0)
-        .center()
-        .hover_fill(theme::panel_hover())
-        .role("button")
-        .label(label)
-        .child(icon(glyph, 14.0).color(if danger { theme::danger() } else { theme::muted() }))
-        .on_press_tx(f)
-}
-
-/// A button: one shape everywhere, filled with the action colour when primary.
-pub fn button<S: 'static>(label: &str, primary: bool, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    let (fill, hover) = if primary { (theme::action(), theme::focus()) } else { (theme::panel_hover(), theme::selection()) };
-    row()
-        .h(30.0)
-        .px(12.0)
-        .center_y()
-        .radius(theme::R_CONTROL)
-        .fill(fill)
-        .hover_fill(hover)
-        .role("button")
-        .label(label.to_string())
-        .child(text(label.to_string()).font(theme::button()).color(if primary { rune::Color::WHITE } else { theme::ink() }))
-        .on_press_tx(f)
 }
 
 fn card(s: &Notes, note: &Note) -> El {

@@ -6,10 +6,9 @@ use rune::{El, FileDialogOptions, ScrollSpec, TextEdit, col, el, row, text, text
 use serde_json::{Value, json};
 
 use crate::meetings::Meetings;
-use crate::notes::button;
 use crate::protocol::{Dialog, Out, emit};
-use crate::settings::switch;
 use crate::theme;
+use crate::widgets::{button, switch};
 
 /// What is typed or chosen in the open dialog: kept while Python refreshes it, reset when another opens.
 #[derive(Default)]

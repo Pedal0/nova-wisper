@@ -12,7 +12,7 @@ from wisper.config import Config
 from wisper.meeting_capture import MeetingRecorder, TrackWriter
 from wisper.meeting_store import create_meeting, read_json, read_meeting, recover_meeting, write_json
 from wisper.meeting_summary import generate_minutes, follow_minutes
-from wisper.meeting_worker import continues, diarize_chunk, run_meeting
+from wisper.meeting_worker import commit_point, diarize_chunk, next_window, run_meeting, turn_for
 
 
 def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, monkeypatch):
@@ -88,10 +88,9 @@ def test_diarization_pads_native_windows_without_extending_audio_timestamps(tmp_
     assert len(received[0]) == 20 * 16000
     np.testing.assert_array_equal(received[0][:len(samples)], samples)
     assert not received[0][len(samples):].any()
-    assert len(data["segments"]) == 1
-    assert data["segments"][0]["start"] == pytest.approx(567.4)
-    assert data["segments"][0]["end"] == 570
-    assert data["segments"][0]["audio_end"] == 10
+    assert len(data["turns"]) == 1
+    assert data["turns"][0]["start"] == pytest.approx(567.4)
+    assert data["turns"][0]["end"] == 570
 
 
 def test_capture_checkpoint_never_overwrites_transcription_and_recovery_keeps_both(tmp_path):
@@ -261,27 +260,56 @@ def two_second_meeting(tmp_path, monkeypatch, engine):
     return read_meeting(folder / "meeting.json")
 
 
-def test_sentence_cut_by_a_10s_file_boundary_is_decoded_whole_in_the_next_segment(tmp_path, monkeypatch):
+def test_passages_are_cut_at_sentence_ends_not_at_the_10s_file_boundary(tmp_path, monkeypatch):
     result = two_second_meeting(tmp_path, monkeypatch, TimedEngine())
     segments = sorted(result["segments"], key=lambda s: s["start"])
     assert [s["text"] for s in segments] == ["Bonjour à tous.", "Je dicte un texte."]  # not "Je." + "dicte un texte."
-    assert segments[0]["end"] == segments[1]["start"] == pytest.approx(.9)
+    assert segments[0]["end"] == pytest.approx(.9) and segments[1]["start"] == pytest.approx(.92)
+    assert result["asr_until"] == {"system": 2.0} and result["processed_until"] == 2.0
 
 
-def test_without_word_times_the_boundary_is_handled_as_before(tmp_path, monkeypatch):
+def test_without_word_times_a_passage_is_kept_whole(tmp_path, monkeypatch):
     engine = TimedEngine()
     engine.transcribe_timed = lambda audio: None  # Cohere without torchaudio
     result = two_second_meeting(tmp_path, monkeypatch, engine)
-    assert [s["text"] for s in sorted(result["segments"], key=lambda s: s["start"])] == ["Bonjour à tous. Je.", "dicte un texte."]
+    assert [s["text"] for s in result["segments"]] == ["Bonjour à tous. Je dicte un texte."]
 
 
-def test_a_sentence_only_moves_to_the_same_or_a_lost_voice():
-    prior = {"tail_start": 8.0, "tail_text": "Et puis", "text": "Bonjour. Et puis", "end": 10.0, "speaker": "speaker_a"}
-    nxt = lambda speaker: {"start": 10.0, "end": 20.0, "audio_start": 0.0, "speaker": speaker}
-    assert continues(prior, nxt("speaker_a")) and continues(prior, nxt("unknown"))
-    assert not continues(prior, nxt("speaker_b"))  # a real change of voice at the boundary
-    assert not continues(prior, dict(nxt("unknown"), overlap=True))  # mixed speech cannot take speaker_a
-    assert continues(dict(prior, speaker="unknown"), dict(nxt("unknown"), overlap=True))
-    assert not continues(dict(prior, text="Bonjour. Et puis voilà"), nxt("speaker_a"))  # corrected by the user
-    assert not continues(prior, dict(nxt("speaker_a"), start=10.5, audio_start=.5))  # not a file boundary
-    assert not continues(dict(prior, tail_start=None), nxt("speaker_a"))  # no word times for the prior
+def test_the_open_sentence_waits_for_the_audio_that_follows():
+    words = [(" Bonjour", .1, .3), (" à", .45, .1), (" tous.", .6, .3), (" Je", .92, .06), (" dicte.", .99, .3)]
+    assert commit_point(words, 1.3, closed=False) == (3, pytest.approx(.91))  # "Je dicte." is decoded again later
+    assert commit_point(words, 1.3, closed=True) == (5, 1.3)
+    assert commit_point(words[3:], 1.3, closed=False) == (0, None)
+    steady = [(" mot", float(t) + (.5 if t >= 12 else 0), .4) for t in range(25)]
+    assert commit_point(steady, 25.0, closed=False) == (12, pytest.approx(11.95))  # no sentence end: widest pause
+
+
+def test_a_passage_runs_through_short_pauses_and_closes_on_a_long_one():
+    turns = [{"start": 1, "end": 4}, {"start": 5, "end": 8}, {"start": 12, "end": 14}]
+    assert next_window(turns, 0, 20, False) == pytest.approx((.7, 8.3, True))
+    assert next_window(turns, 8.3, 20, False) == pytest.approx((11.7, 14.3, True))
+    assert next_window(turns, 8.3, 15, False) == pytest.approx((11.7, 15, False))  # speech may go on past what is ready
+    assert next_window(turns, 14.3, 20, False) is None
+    assert next_window([{"start": 0, "end": 40}], 0, 40, True) == (0, 25, False)
+
+
+def test_a_sentence_takes_the_voice_that_speaks_most_of_it():
+    turns = [{"start": 0, "end": 3, "speaker": "a"}, {"start": 3, "end": 10, "speaker": "b"}]
+    assert turn_for(turns, 2, 6)["speaker"] == "b"
+    assert turn_for(turns, 10.5, 11)["speaker"] == "b"  # a word just after its turn
+    assert turn_for(turns, 12, 13) is None
+
+
+def test_a_meeting_begun_before_resumes_after_its_last_transcribed_passage():
+    from wisper.meeting_worker import resume_old_meeting
+    track = {"source": "system", "chunks": [{"file": "a.wav", "start": 0, "duration": 10}, {"file": "b.wav", "start": 10, "duration": 10}]}
+    data = {"tracks": [track], "diarized_chunks": ["a.wav", "b.wav"], "segments": [
+        {"id": "1", "source": "system", "start": 0, "end": 8, "text": "Fait.", "done": True},
+        {"id": "2", "source": "system", "start": 8, "end": 14, "text": "", "done": False},
+        {"id": "3", "source": "system", "start": 14, "end": 18, "text": "Corrigé à la main.", "done": True}]}
+    resume_old_meeting(data)
+    assert data["asr_until"] == {"system": 8} and [s["id"] for s in data["segments"]] == ["1", "3"]
+    assert data["diarized_chunks"] == []  # diarized again into speaker turns from 8 s
+    done = {"tracks": [track], "segments": [dict(data["segments"][0])]}
+    resume_old_meeting(done)
+    assert done["asr_until"] == {"system": 8}

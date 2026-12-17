@@ -120,6 +120,7 @@ def test_an_api_redirect_is_refused_so_the_key_never_reaches_another_host():
 
     class Api(BaseHTTPRequestHandler):
         def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))  # unread body makes Windows send RST on close
             self.send_response(302)
             self.send_header("Location", f"http://127.0.0.1:{other.server_port}/steal")
             self.end_headers()

@@ -6,6 +6,8 @@ import pytest
 
 pytest.importorskip("winreg")
 from wisper import app
+from wisper.startup import main as startup_main
+from wisper.startup.nova_app.build import _build_ui, _build_features
 from wisper.ui.tk.tray_app import tray_app
 from wisper.meetings.manager.meeting_manager import meeting_manager as meetings
 from wisper.settings.settings_window import settings_window
@@ -19,9 +21,9 @@ from wisper.config.save_config import save_config
 def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkeypatch, mode):
     config = Config(summary_base_url="https://example.com/v1", summary_model="minutes")
     save_config(tmp_path / "config.yaml", config)
-    monkeypatch.setattr(app, "_root", lambda: tmp_path)
-    monkeypatch.setattr(app.sys, "argv", ["nova"])
-    monkeypatch.setattr(app, "setup_logging", lambda **kwargs: None)
+    monkeypatch.setattr(startup_main, "_root", lambda: tmp_path)
+    monkeypatch.setattr(startup_main.sys, "argv", ["nova"])
+    monkeypatch.setattr(startup_main, "setup_logging", lambda **kwargs: None)
     monkeypatch.setattr(instance, "acquire_instance", lambda: SimpleNamespace(close=lambda: None))
     callbacks = {}
     closed = threading.Event()
@@ -101,16 +103,16 @@ def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkey
         callbacks.update(kwargs)
         return SimpleNamespace(refresh=lambda: None, stop=lambda: None, run_detached=lambda: None)
 
-    monkeypatch.setattr(app, "ModelProcess", Engine)
-    monkeypatch.setattr(app, "OverlayHUD", Overlay)
-    monkeypatch.setattr(app, "AudioCapture", lambda **kwargs: None)
-    monkeypatch.setattr(app, "TextInjector", lambda: None)
-    monkeypatch.setattr(app, "Orchestrator", lambda **kwargs: SimpleNamespace(
+    monkeypatch.setattr(startup_main, "ModelProcess", Engine)
+    monkeypatch.setattr(_build_ui, "OverlayHUD", Overlay)
+    monkeypatch.setattr(_build_ui, "AudioCapture", lambda **kwargs: None)
+    monkeypatch.setattr(_build_ui, "TextInjector", lambda: None)
+    monkeypatch.setattr(_build_features, "Orchestrator", lambda **kwargs: SimpleNamespace(
         cancel=lambda: None, on_press=lambda: None, on_release=lambda: None))
     def make_hotkey(*args, **kwargs):
         callbacks.update(kwargs)
         return SimpleNamespace(start=lambda: None, stop=lambda: None)
-    monkeypatch.setattr(app, "HotkeyListener", make_hotkey)
+    monkeypatch.setattr(_build_features, "HotkeyListener", make_hotkey)
     monkeypatch.setattr(meetings, "MeetingManager", make_meetings)
     def make_settings(*args, **kwargs):
         callbacks["apply_config"] = args[3]
@@ -123,17 +125,17 @@ def test_model_switch_preserves_suspension_and_updates_settings(tmp_path, monkey
 def test_a_rune_build_quits_with_a_message_when_its_ui_does_not_start(tmp_path, monkeypatch):
     import ctypes
     save_config(tmp_path / "config.yaml", Config())
-    monkeypatch.setattr(app, "_root", lambda: tmp_path)
-    monkeypatch.setattr(app.sys, "argv", ["nova"])
-    monkeypatch.setattr(app, "setup_logging", lambda **kwargs: None)
+    monkeypatch.setattr(startup_main, "_root", lambda: tmp_path)
+    monkeypatch.setattr(startup_main.sys, "argv", ["nova"])
+    monkeypatch.setattr(startup_main, "setup_logging", lambda **kwargs: None)
     closed, stopped, boxes = [], [], []
     monkeypatch.setattr(instance, "acquire_instance", lambda: SimpleNamespace(close=lambda: closed.append(True)))
-    monkeypatch.setattr(app, "ModelProcess", lambda config, root: SimpleNamespace())
-    monkeypatch.setattr(app, "AudioCapture", lambda **kwargs: None)
-    monkeypatch.setattr(app, "TextInjector", lambda: None)
-    monkeypatch.setattr(app, "find_ui_exe", lambda root: tmp_path / "nova-ui.exe")
-    monkeypatch.setattr(app, "RuneUI", lambda *a, **k: SimpleNamespace(start=lambda: False, stop=lambda: stopped.append(True)))
-    monkeypatch.setattr(app, "OverlayHUD", lambda **kwargs: pytest.fail("a Rune build has no tkinter fallback"))
+    monkeypatch.setattr(startup_main, "ModelProcess", lambda config, root: SimpleNamespace())
+    monkeypatch.setattr(_build_ui, "AudioCapture", lambda **kwargs: None)
+    monkeypatch.setattr(_build_ui, "TextInjector", lambda: None)
+    monkeypatch.setattr(_build_ui, "find_ui_exe", lambda root: tmp_path / "nova-ui.exe")
+    monkeypatch.setattr(_build_ui, "RuneUI", lambda *a, **k: SimpleNamespace(start=lambda: False, stop=lambda: stopped.append(True)))
+    monkeypatch.setattr(_build_ui, "OverlayHUD", lambda **kwargs: pytest.fail("a Rune build has no tkinter fallback"))
     monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=SimpleNamespace(MessageBoxW=lambda *a: boxes.append(a[1]))),
                         raising=False)
     assert app.main() == 1

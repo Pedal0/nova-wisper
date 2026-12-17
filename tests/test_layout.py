@@ -78,6 +78,15 @@ def test_init_files_are_empty():
         assert path.read_text(encoding="utf-8").strip() == "", f"{_rel(path)} must be empty"
 
 
+def test_app_py_defines_no_function():
+    tree = ast.parse((SRC / "app.py").read_text(encoding="utf-8"))
+    assert [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))] == []
+
+
+def test_top_level_holds_only_the_entry_point():
+    assert {p.name for p in SRC.glob("*.py")} == {"__init__.py", "app.py"}
+
+
 def test_methods_avoid_class_bound_features():
     for path in _checked():
         for node in ast.walk(_parse(path)):

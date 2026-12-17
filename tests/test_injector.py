@@ -1,4 +1,4 @@
-from wisper.injector import TextInjector
+from wisper.dictation.text_injector import TextInjector
 
 
 class FakeController:

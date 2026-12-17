@@ -302,11 +302,8 @@ See the [SVG architecture map](docs/architecture.svg) and the [audit and before/
 nova/
 ├── src/wisper/
 │   ├── app.py           # entry point
-│   ├── orchestrator.py  # state machine: IDLE → CAPTURE → INJECT
-│   ├── audio_capture.py # microphone recording
+│   ├── dictation/       # hotkey, microphone, state machine IDLE → CAPTURE → INJECT, text injection
 │   ├── engines/         # Parakeet and Cohere transcribers, model assets, child process
-│   ├── injector.py      # text injection via pynput
-│   ├── hotkey.py        # push-to-talk key listener
 │   ├── notes.py         # voice note capture + notepad UI
 │   ├── launcher.py      # app launcher/closer via LLM + settings UI
 │   ├── overlay/         # tkinter dictation HUD (tkinter build, without nova-ui.exe)

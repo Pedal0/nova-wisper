@@ -5,10 +5,11 @@ from pathlib import Path
 import wisper
 
 SRC = Path(wisper.__file__).parent
-MIGRATED: list[str] = ["free_models.py", "api_key.py", "logging_setup.py", "instance.py", "html_clipboard.py", "config.py", "model_assets.py", "transcriber.py", "cohere_transcriber.py", "model_process.py"]
+MIGRATED: list[str] = ["free_models.py", "api_key.py", "logging_setup.py", "instance.py", "html_clipboard.py", "config.py", "model_assets.py", "transcriber.py", "cohere_transcriber.py", "model_process.py", "orchestrator.py", "audio_capture.py", "hotkey.py", "injector.py"]
 PENDING: set[str] = {"overlay"}
 EXCEPTIONS: dict[str, str] = {
     "__init__.py": "keeps __version__ (out of scope)",
+    "dictation/text_injector.py": "small class: every method ≤ 5 lines",
     "app.py": "entry point named by Nova.spec, NovaDebug.spec, pyproject and the dev command",
 }
 

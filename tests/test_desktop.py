@@ -32,7 +32,7 @@ def test_frozen_sherpa_preloads_its_bundled_runtime(tmp_path, monkeypatch):
                                               ("ctrl droite", "right ctrl"), ("A", "a")])
 def test_hotkey_alias_handles_press_and_release(name, event_name, monkeypatch):
     keyboard = pytest.importorskip("keyboard")
-    from wisper.hotkey import HotkeyListener
+    from wisper.dictation.hotkey.hotkey_listener import HotkeyListener
     events = []
     listener = HotkeyListener(name, lambda: events.append("press"), lambda: events.append("release"))
     monkeypatch.setattr(listener, "_dispatch", lambda fn: fn())

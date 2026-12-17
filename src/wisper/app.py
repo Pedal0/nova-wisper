@@ -13,19 +13,19 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 
-from wisper.audio_capture import AudioCapture
+from wisper.dictation.audio_capture.audio_capture import AudioCapture
 from wisper.config.config import Config
 from wisper.config.load_config import load_config
 from wisper.config.save_settings import save_settings
-from wisper.hotkey import HotkeyListener
-from wisper.injector import TextInjector
+from wisper.dictation.hotkey.hotkey_listener import HotkeyListener
+from wisper.dictation.text_injector import TextInjector
 from wisper.launcher import AppLauncher
 from wisper.shared.setup_logging import setup_logging
 from wisper.engines.assets.constants import COHERE_MODELS
 from wisper.engines.assets.validate_model import validate_model
 from wisper.engines.model_process.model_process import ModelProcess
 from wisper.notes import NoteManager
-from wisper.orchestrator import Orchestrator
+from wisper.dictation.orchestrator.orchestrator import Orchestrator
 from wisper.overlay import OverlayHUD
 from wisper.ui_bridge import RunePill, RuneUI, find_ui_exe
 

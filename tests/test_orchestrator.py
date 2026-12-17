@@ -3,7 +3,7 @@ import numpy as np
 import threading
 import pytest
 
-from wisper.orchestrator import Orchestrator
+from wisper.dictation.orchestrator.orchestrator import Orchestrator
 
 
 class FakeAudio:
@@ -485,7 +485,7 @@ def test_partial_failure_stops_capture_without_waiting_for_key_release():
 
 # ── Découpage sur fin de phrase (horodatages des tokens) ──────────────────────
 
-from wisper.orchestrator import _between
+from wisper.dictation.orchestrator.tokens._between import _between
 
 SPEECH = [(" Bonjour", .2, .3), (" à", .6, .1), (" tous", .8, .3), (".", 1.1, .1),
           (" Je", 2.0, .2), (" dicte", 2.3, .3), (" un", 2.7, .1), (" texte", 2.9, .3), (".", 3.2, .1)]

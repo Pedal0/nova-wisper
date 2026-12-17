@@ -9,26 +9,7 @@ import re
 import yaml
 
 from wisper.model_assets import COHERE_MODELS, PARAKEET_DIR, cohere_dir
-
-
-def check_api_url(base_url: str) -> None:
-    """An API that receives a key: http(s), no credentials or parameters in the URL, HTTPS unless on this PC."""
-    from urllib.parse import urlsplit
-    url = urlsplit(base_url)
-    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.query or url.fragment:
-        raise ValueError("URL API invalide (http/https, sans identifiants ni paramètres)")
-    if url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
-        raise ValueError("Utiliser HTTPS pour une API distante")
-
-
-def open_api(request, timeout: float):
-    """Open a request that carries an API key. A redirect is refused: urllib would send the key to the new host."""
-    import urllib.request
-
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            return None
-    return urllib.request.build_opener(NoRedirect).open(request, timeout=timeout)
+from wisper.shared.http.check_api_url import check_api_url
 
 
 @dataclass(frozen=True)

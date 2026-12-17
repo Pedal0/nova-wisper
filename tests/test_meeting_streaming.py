@@ -10,7 +10,8 @@ import pytest
 
 from wisper.config import Config
 from wisper.meeting_capture import MeetingRecorder, TrackWriter
-from wisper.meeting_store import create_meeting, read_json, read_meeting, recover_meeting, write_json
+from wisper.meeting_store import create_meeting, read_json, read_meeting, recover_meeting
+from wisper.shared.files.write_json import write_json
 from wisper.meeting_summary import generate_minutes, follow_minutes
 from wisper.meeting_worker import continues, diarize_chunk, run_meeting
 

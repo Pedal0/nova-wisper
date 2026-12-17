@@ -10,8 +10,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from wisper.config import open_api
-from wisper.free_models import call_with_fallback
+from wisper.shared.http.open_api import open_api
+from wisper.shared.free_models.call_with_fallback import call_with_fallback
 
 
 FRENCH_LABELS = {
@@ -331,7 +331,8 @@ def generate_minutes(data: dict, config, key: str, cancel, progress=lambda value
 
 def follow_minutes(folder, config, key, cancel, progress, approve):
     """Prepare confirmed sections alongside ASR, then only summarize the remaining tail."""
-    from wisper.meeting_store import read_json, read_meeting, write_json
+    from wisper.meeting_store import read_json, read_meeting
+    from wisper.shared.files.write_json import write_json
     path = folder / "minutes-cache.json"
     cache = read_json(path) if path.exists() else {"version": 1, "entries": {}}
     stamp = None

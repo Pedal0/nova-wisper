@@ -102,7 +102,7 @@ def test_an_api_redirect_is_refused_so_the_key_never_reaches_another_host():
     import urllib.error
     import urllib.request
     from http.server import BaseHTTPRequestHandler, HTTPServer
-    from wisper.config import open_api
+    from wisper.shared.http.open_api import open_api
 
     reached = []
 

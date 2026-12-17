@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox
 
-from wisper.meeting_store import write_json
+from wisper.shared.files.write_json import write_json
 
 logger = logging.getLogger(__name__)
 

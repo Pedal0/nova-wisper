@@ -1,16 +1,7 @@
-"""Windows rich clipboard, including UTF-8 byte offsets and Unicode plain text."""
 import ctypes
 from ctypes import wintypes
 
-
-def cf_html(fragment: str) -> bytes:
-    before = b"<html><body><!--StartFragment-->"
-    after = b"<!--EndFragment--></body></html>"
-    content = fragment.encode("utf-8")
-    template = "Version:1.0\r\nStartHTML:{:010d}\r\nEndHTML:{:010d}\r\nStartFragment:{:010d}\r\nEndFragment:{:010d}\r\n"
-    size = len(template.format(0, 0, 0, 0).encode("ascii"))
-    header = template.format(size, size + len(before + content + after), size + len(before), size + len(before + content)).encode("ascii")
-    return header + before + content + after
+from wisper.shared.html_clipboard.cf_html import cf_html
 
 
 def copy_html(fragment: str, plain: str, hwnd: int) -> None:

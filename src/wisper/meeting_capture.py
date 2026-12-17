@@ -10,7 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from wisper.meeting_store import read_meeting, write_json
+from wisper.meeting_store import read_meeting
+from wisper.shared.files.write_json import write_json
 
 
 def devices() -> tuple[list[dict], list[dict]]:

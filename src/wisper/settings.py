@@ -4,8 +4,9 @@ from dataclasses import replace
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from wisper.api_key import load_api_key, save_summary_settings
-from wisper.config import check_api_url
+from wisper.shared.api_key.load_api_key import load_api_key
+from wisper.shared.api_key.save_summary_settings import save_summary_settings
+from wisper.shared.http.check_api_url import check_api_url
 from wisper.windows_ui import scroll_form, window
 
 SECTIONS = {
@@ -97,7 +98,7 @@ class SettingsWindow:
         except (OSError, ValueError) as exc:
             state["status"] = {"text": str(exc), "ok": False}
         if self.startup_cmd:
-            from wisper.tray import startup_enabled
+            from wisper.shared.windows_startup.startup_enabled import startup_enabled
             state["startup"] = startup_enabled()
         return state
 
@@ -150,7 +151,7 @@ class SettingsWindow:
         save_summary_settings(self.path, cfg, key)
         self.apply_config(cfg)
         if self.startup_cmd and startup is not None:
-            from wisper.tray import set_startup
+            from wisper.shared.windows_startup.set_startup import set_startup
             set_startup(self.startup_cmd if startup else None)
         return key
 
@@ -185,7 +186,7 @@ class SettingsWindow:
             if title == "Dictée":
                 ttk.Label(form, text=NOTES[title], wraplength=650).grid(row=row, column=0, columnspan=2, sticky="w", pady=18)
             if title == "Général":
-                from wisper.tray import startup_enabled
+                from wisper.shared.windows_startup.startup_enabled import startup_enabled
                 self.startup = tk.BooleanVar(value=startup_enabled())
                 ttk.Checkbutton(form, text="Démarrer avec Windows", variable=self.startup,
                                 state="normal" if self.startup_cmd else "disabled").grid(row=row, column=0, columnspan=2, sticky="w", pady=16)

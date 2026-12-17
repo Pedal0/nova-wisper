@@ -130,7 +130,7 @@ def test_engine_answers_timestamps_or_none_when_it_has_none(monkeypatch):
         backend = "cohere"
         def transcribe(self, samples, rate): return f"{len(samples)}@{rate}"
 
-    monkeypatch.setattr("wisper.logging_setup.setup_logging", lambda *a, **k: None)
+    monkeypatch.setattr("wisper.shared.logging_setup.setup_logging", lambda *a, **k: None)
     monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda config, root: Engine())
     parent, child = mp.Pipe()
     server = threading.Thread(target=model_process._serve, args=(child, Config(), Path.cwd()))

@@ -4,43 +4,16 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
 import shutil
 from datetime import datetime
 from pathlib import Path
 import uuid
-import tempfile
 import time
 
 import numpy as np
 
-
-def user_data_dir() -> Path:
-    return Path(os.environ.get("NOVA_DATA_DIR") or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Nova")
-
-
-def write_json(path: Path, data: dict | list) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                         prefix=path.name, suffix=".tmp", delete=False) as stream:
-            temporary = Path(stream.name)
-            json.dump(data, stream, ensure_ascii=False, indent=2, allow_nan=False)
-            stream.flush()
-            os.fsync(stream.fileno())
-        # Windows readers and antivirus scanners can briefly deny atomic replacement.
-        for attempt in range(20):
-            try:
-                temporary.replace(path)
-                break
-            except PermissionError:
-                if attempt == 19:
-                    raise
-                time.sleep(.05)
-    finally:
-        if temporary:
-            temporary.unlink(missing_ok=True)
+from wisper.shared.files.user_data_dir import user_data_dir
+from wisper.shared.files.write_json import write_json
 
 
 def read_json(path: Path) -> dict:

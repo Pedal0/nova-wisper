@@ -15,9 +15,10 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox
 
-from wisper.config import check_api_url, open_api
-from wisper.free_models import call_with_fallback
-from wisper.meeting_store import write_json
+from wisper.shared.http.check_api_url import check_api_url
+from wisper.shared.http.open_api import open_api
+from wisper.shared.free_models.call_with_fallback import call_with_fallback
+from wisper.shared.files.write_json import write_json
 
 logger = logging.getLogger(__name__)
 

@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("winreg")
-from wisper import app, instance, meetings, settings, tray
+from wisper import app, meetings, settings, tray
+from wisper.shared import acquire_instance as instance
 from wisper.config import Config, load_config, save_config
 
 

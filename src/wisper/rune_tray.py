@@ -5,7 +5,8 @@ import logging
 import threading
 from collections.abc import Callable
 
-from wisper.tray import set_startup, startup_enabled
+from wisper.shared.windows_startup.set_startup import set_startup
+from wisper.shared.windows_startup.startup_enabled import startup_enabled
 
 logger = logging.getLogger(__name__)
 

@@ -9,11 +9,12 @@ import numpy as np
 import pytest
 
 from wisper.config import Config, load_config, save_config
-from wisper.html_clipboard import cf_html
+from wisper.shared.html_clipboard.cf_html import cf_html
 from wisper.meeting_capture import MeetingRecorder, TrackWriter
 from wisper.meeting_models import EMBEDDING_MODEL
 from wisper.meeting_store import (VoiceProfiles, create_meeting, delete_meeting, edit_segment, enrollment_vectors,
-                                 local_audio, match_voice, meetings, read_json, read_meeting, recover_meeting, write_json)
+                                 local_audio, match_voice, meetings, read_json, read_meeting, recover_meeting)
+from wisper.shared.files.write_json import write_json
 from wisper.meeting_summary import generate_minutes, minutes_html, minutes_text, request_parts, validate_minutes
 from wisper.meeting_worker import audio_window, collapse_overlaps, echo_pair, read_audio, run_meeting, speaker_for, trim_context
 
@@ -303,28 +304,31 @@ def test_missing_deadline_renders_as_unspecified():
 
 
 def test_summary_credentials_rollback_and_endpoint_binding(tmp_path, monkeypatch):
-    from wisper import api_key as secrets
+    from wisper.shared.api_key.load_api_key import load_api_key
+    from wisper.shared.api_key.save_api_key import save_api_key
+    from wisper.shared.api_key.save_summary_settings import save_summary_settings
     from dataclasses import replace
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(secrets, "_crypt", lambda data, decrypt: data)
+    for reader in ("load_api_key", "save_api_key"):
+        monkeypatch.setattr(f"wisper.shared.api_key.{reader}._crypt", lambda data, decrypt: data)
     path = tmp_path / "config.yaml"
     old = Config(summary_base_url="https://a.example/v1", summary_model="model")
     new = replace(old, summary_base_url="https://b.example/v1")
-    secrets.save_summary_settings(path, old, "key-a")
+    save_summary_settings(path, old, "key-a")
     def locked(*args):
         raise PermissionError("config locked")
     with monkeypatch.context() as context:
         context.setattr("wisper.config.save_config", locked)
         with pytest.raises(PermissionError):
-            secrets.save_summary_settings(path, new, "key-b")
+            save_summary_settings(path, new, "key-b")
     assert load_config(path) == old
-    assert secrets.load_api_key(old.summary_base_url) == "key-a"
+    assert load_api_key(old.summary_base_url) == "key-a"
     # If rollback itself is interrupted, a mismatched secret must still fail closed.
-    secrets.save_api_key("key-b", new.summary_base_url)
+    save_api_key("key-b", new.summary_base_url)
     with pytest.raises(ValueError, match="URL"):
-        secrets.load_api_key(old.summary_base_url)
-    secrets.save_summary_settings(path, new, "key-b")
-    assert load_config(path) == new and secrets.load_api_key(new.summary_base_url) == "key-b"
+        load_api_key(old.summary_base_url)
+    save_summary_settings(path, new, "key-b")
+    assert load_config(path) == new and load_api_key(new.summary_base_url) == "key-b"
 
 
 def test_minutes_validation_consent_cancellation_and_partitioning(monkeypatch):
@@ -474,7 +478,8 @@ def test_http_minutes_and_errors_without_forwarding_redirects(monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DPAPI")
 def test_dpapi_key_roundtrip(tmp_path, monkeypatch):
-    from wisper.api_key import load_api_key, save_api_key
+    from wisper.shared.api_key.load_api_key import load_api_key
+    from wisper.shared.api_key.save_api_key import save_api_key
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path))
     save_api_key("test-é-secret")
     assert b"test" not in (tmp_path / "summary-key.dpapi").read_bytes()

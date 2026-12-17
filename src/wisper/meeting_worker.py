@@ -12,7 +12,8 @@ from types import SimpleNamespace
 import numpy as np
 
 from wisper.meeting_models import EMBEDDING_MODEL, validate_speaker_models
-from wisper.meeting_store import VoiceProfiles, local_audio, match_voice, normalized, read_meeting, write_json
+from wisper.meeting_store import VoiceProfiles, local_audio, match_voice, normalized, read_meeting
+from wisper.shared.files.write_json import write_json
 
 
 def read_audio(path: Path, start: float = 0, end: float | None = None) -> tuple[np.ndarray, int]:

@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from wisper.config import Config
-from wisper.meeting_store import create_meeting, read_json, write_json
+from wisper.meeting_store import create_meeting, read_json
+from wisper.shared.files.write_json import write_json
 from wisper.meetings import MeetingManager
 
 
@@ -120,7 +121,7 @@ def test_minutes_can_start_during_recording_and_failure_keeps_capture_active(roo
     manager.busy = manager.transcribing = True
     manager.recorder = SimpleNamespace(active=True, stop=lambda: None)
     jobs = []
-    monkeypatch.setattr("wisper.api_key.load_api_key", lambda url: "")
+    monkeypatch.setattr("wisper.shared.api_key.load_api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done, failed)))
     manager._generate()
     assert len(jobs) == 1 and manager.summary_folder == manager.active_folder
@@ -189,7 +190,7 @@ def test_translation_saves_separately_and_failure_keeps_previous_version(root, t
     data.update(state="ready", summary_text="Original corrigé par le user")
     write_json(folder / "meeting.json", data)
     jobs, shown = [], []
-    monkeypatch.setattr("wisper.api_key.load_api_key", lambda url: "")
+    monkeypatch.setattr("wisper.shared.api_key.load_api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done, failed)))
     monkeypatch.setattr(manager, "_show_translation", lambda result, **kwargs: shown.append(result))
     manager._start_translation(folder, "English")
@@ -233,7 +234,7 @@ def test_translation_uses_edits_reopens_and_exports_localized_html(root, tmp_pat
     manager._summary_modified()
     jobs, approvals, copied = [], [], []
     labels = {**FRENCH_LABELS, "context": "Context", "actions": "Action items"}
-    monkeypatch.setattr("wisper.api_key.load_api_key", lambda url: "")
+    monkeypatch.setattr("wisper.shared.api_key.load_api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done)))
     monkeypatch.setattr(manager, "_approve_minutes", lambda config, payload, **kwargs: approvals.append((payload, kwargs)) or True)
     monkeypatch.setattr("wisper.meeting_summary._request_json", lambda *args: {
@@ -261,7 +262,7 @@ def test_translation_uses_edits_reopens_and_exports_localized_html(root, tmp_pat
     text = next(w for w in viewer.winfo_children() if isinstance(w, tk.Text))
     assert str(text.cget("state")) == "disabled" and text.get("1.0", "end-1c") == result["text"]
     assert any("antérieure" in w.cget("text") for w in viewer.winfo_children() if w.winfo_class() == "TLabel")
-    monkeypatch.setattr("wisper.html_clipboard.copy_html", lambda html, text, hwnd: copied.append((html, text)))
+    monkeypatch.setattr("wisper.shared.html_clipboard.copy_html.copy_html", lambda html, text, hwnd: copied.append((html, text)))
     output = tmp_path / "translation.html"
     monkeypatch.setattr("wisper.meetings.filedialog.asksaveasfilename", lambda **kwargs: str(output))
     buttons = next(w for w in viewer.winfo_children() if w.winfo_class() == "TFrame")

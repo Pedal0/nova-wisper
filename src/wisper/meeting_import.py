@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from wisper.meeting_capture import TrackWriter
-from wisper.meeting_store import create_meeting, read_json, write_json
+from wisper.meeting_store import create_meeting, read_json
+from wisper.shared.files.write_json import write_json
 
 
 TEXT_FORMATS = {".vtt", ".srt", ".txt", ".docx"}

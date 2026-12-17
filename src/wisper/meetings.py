@@ -13,7 +13,9 @@ import uuid
 
 from wisper.meeting_capture import MeetingRecorder, devices
 from wisper.meeting_store import (VoiceProfiles, create_meeting, delete_meeting, edit_segment, local_audio, meetings,
-                                 enrollment_vectors, read_json, read_meeting, recover_meeting, user_data_dir, write_json)
+                                 enrollment_vectors, read_json, read_meeting, recover_meeting)
+from wisper.shared.files.user_data_dir import user_data_dir
+from wisper.shared.files.write_json import write_json
 from wisper.meeting_models import EMBEDDING_MODEL
 from wisper.meeting_summary import follow_minutes, minutes_html, minutes_text, translate_minutes
 from wisper.windows_ui import text_area, window
@@ -1062,7 +1064,7 @@ class MeetingManager:
         if not config.summary_base_url or not config.summary_model:
             self._error("Renseigner URL et modèle dans Paramètres > Compte rendu.")
             return
-        from wisper.api_key import load_api_key
+        from wisper.shared.api_key.load_api_key import load_api_key
         try:
             key = load_api_key(config.summary_base_url)
         except (OSError, ValueError) as exc:
@@ -1244,7 +1246,7 @@ class MeetingManager:
         if not config.summary_base_url or not config.summary_model:
             self._error("Renseigner URL et modèle dans Paramètres > Compte rendu.")
             return
-        from wisper.api_key import load_api_key
+        from wisper.shared.api_key.load_api_key import load_api_key
         try:
             data = read_meeting(folder / "meeting.json")
             if data["state"] != "ready" or not data.get("summary_text", "").strip():
@@ -1287,7 +1289,7 @@ class MeetingManager:
         def answer(a):
             try:
                 if a.get("action") == "copy":
-                    from wisper.html_clipboard import copy_html
+                    from wisper.shared.html_clipboard.copy_html import copy_html
                     copy_html(minutes_html(result["text"], result["labels"]), result["text"], self.tk_root.winfo_id())
                     return True
                 if a.get("action") == "export" and a.get("path"):
@@ -1316,7 +1318,7 @@ class MeetingManager:
         text.configure(state="disabled")
         text.pack(fill="both", expand=True, padx=16)
         def copy():
-            from wisper.html_clipboard import copy_html
+            from wisper.shared.html_clipboard.copy_html import copy_html
             try:
                 copy_html(minutes_html(result["text"], result["labels"]), result["text"], win.winfo_id())
             except (RuntimeError, OSError) as exc:
@@ -1349,7 +1351,7 @@ class MeetingManager:
             self._save_summary()
 
     def _copy(self):
-        from wisper.html_clipboard import copy_html
+        from wisper.shared.html_clipboard.copy_html import copy_html
         text = self.summary.get("1.0", "end-1c").strip()
         if text:
             try:

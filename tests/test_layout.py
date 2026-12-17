@@ -5,11 +5,12 @@ from pathlib import Path
 import wisper
 
 SRC = Path(wisper.__file__).parent
-MIGRATED: list[str] = []
+MIGRATED: list[str] = ["free_models.py", "api_key.py", "logging_setup.py", "instance.py", "html_clipboard.py"]
 PENDING: set[str] = {"overlay"}
 EXCEPTIONS: dict[str, str] = {
     "__init__.py": "keeps __version__ (out of scope)",
     "app.py": "entry point named by Nova.spec, NovaDebug.spec, pyproject and the dev command",
+    "shared/logging_setup.py": "holds setup_logging; module name kept for the call sites and the tests that patch it",
 }
 
 

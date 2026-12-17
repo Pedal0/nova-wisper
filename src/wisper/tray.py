@@ -2,39 +2,15 @@ from __future__ import annotations
 
 import logging
 import threading
-import winreg
 from collections.abc import Callable
 
 import pystray
 from PIL import Image, ImageDraw
 
+from wisper.shared.windows_startup.set_startup import set_startup
+from wisper.shared.windows_startup.startup_enabled import startup_enabled
+
 logger = logging.getLogger(__name__)
-
-_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-_RUN_VALUE = "Nova"
-
-
-def startup_enabled() -> bool:
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY) as key:
-            winreg.QueryValueEx(key, _RUN_VALUE)
-        return True
-    except OSError:
-        return False
-
-
-def set_startup(cmd: str | None) -> None:
-    """cmd = command line to run at logon; None removes the entry."""
-    with winreg.OpenKey(
-        winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_SET_VALUE
-    ) as key:
-        if cmd:
-            winreg.SetValueEx(key, _RUN_VALUE, 0, winreg.REG_SZ, cmd)
-        else:
-            try:
-                winreg.DeleteValue(key, _RUN_VALUE)
-            except OSError:
-                pass
 
 
 def _make_icon(recording: bool = False) -> Image.Image:

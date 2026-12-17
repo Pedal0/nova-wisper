@@ -18,7 +18,7 @@ from wisper.config import Config, load_config, save_settings
 from wisper.hotkey import HotkeyListener
 from wisper.injector import TextInjector
 from wisper.launcher import AppLauncher
-from wisper.logging_setup import setup_logging
+from wisper.shared.logging_setup import setup_logging
 from wisper.model_assets import COHERE_MODELS, validate_model
 from wisper.model_process import ModelProcess
 from wisper.notes import NoteManager
@@ -86,7 +86,7 @@ def main() -> int:
         finally:
             transcriber.unload()
     # Only one owner may recover/write the user's meeting documents.
-    from wisper.instance import acquire_instance
+    from wisper.shared.acquire_instance import acquire_instance
     instance = acquire_instance()
     if instance is None:
         return 1 if args.check_meeting else 0

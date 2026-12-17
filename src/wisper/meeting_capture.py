@@ -22,19 +22,49 @@ def devices() -> tuple[list[dict], list[dict]]:
                 [d for d in entries if d["maxOutputChannels"]])
 
 
+RATE = 16000
+
+
 class TrackWriter:
-    def __init__(self, folder: Path, track: dict, save, seconds: float = 10):
+    """Writes PCM16 blocks of any rate and channel count as mono 16 kHz WAV files of `seconds` each."""
+
+    def __init__(self, folder: Path, track: dict, save, seconds: float = 10, rate: int = RATE, channels: int = 1):
         self.folder, self.track, self.save = folder, track, save
-        self.limit = int(seconds * track["rate"])
+        self.rate, self.channels = rate, channels  # Format of the PCM given to append.
+        track.update(rate=RATE, channels=1)  # Stored format: what transcription reads, 32 kB/s.
+        self.limit = int(seconds * RATE)
         self.wav = self.file = None
         self.chunk = None
+        self.resampler = None
+        self.held = 0.0  # Seconds of input the resampler holds back (about 1 ms).
+        self.end = None  # Time right after the last written sample, until a gap or the stop.
 
     def append(self, pcm: bytes, start: float) -> None:
-        width = self.track["channels"] * 2
-        if len(pcm) % width:
+        if len(pcm) % (self.channels * 2):
             raise ValueError("Trame PCM incomplète")
-        if self.chunk and abs(start - (self.chunk["start"] + self.chunk["frames"] / self.track["rate"])) > .25:
+        if self.end is not None and abs(start - self.end) > .25:
             self.close()  # Preserve clock discontinuities as separate time ranges.
+        if self.rate != RATE or self.channels != 1:
+            start -= self.held  # The output starts with what the resampler held back.
+            pcm = self._mono16k(pcm)
+        self._write(pcm, start)
+
+    def _mono16k(self, pcm: bytes) -> bytes:
+        samples = np.frombuffer(pcm, dtype="<i2").reshape(-1, self.channels)
+        mono = np.rint(samples.mean(axis=1)).astype("<i2")  # The same average as read_audio.
+        if self.rate == RATE:
+            return mono.tobytes()
+        import av
+        if self.resampler is None:
+            self.resampler = av.AudioResampler(format="s16", layout="mono", rate=RATE)
+        frame = av.AudioFrame.from_ndarray(mono.reshape(1, -1), format="s16", layout="mono")
+        frame.sample_rate = self.rate
+        # The filter state carries from block to block: no click at block or file edges.
+        out = b"".join(f.to_ndarray().tobytes() for f in self.resampler.resample(frame))
+        self.held += mono.size / self.rate - len(out) / 2 / RATE
+        return out
+
+    def _write(self, pcm: bytes, start: float) -> None:
         while pcm:
             if self.wav is None:
                 name = f'{self.track["source"]}-{len(self.track["chunks"]):05d}.wav'
@@ -42,19 +72,31 @@ class TrackWriter:
                 self.track["chunks"].append(self.chunk)
                 self.file = (self.folder / name).open("wb")
                 self.wav = wave.open(self.file, "wb")
-                self.wav.setparams((self.track["channels"], 2, self.track["rate"], 0, "NONE", "not compressed"))
+                self.wav.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
                 self.save()
-            frames = min(len(pcm) // width, self.limit - self.chunk["frames"])
-            part, pcm = pcm[:frames * width], pcm[frames * width:]
+            frames = min(len(pcm) // 2, self.limit - self.chunk["frames"])
+            part, pcm = pcm[:frames * 2], pcm[frames * 2:]
             self.wav.writeframes(part)
             self.file.flush()  # Header is current, including in the active chunk.
             self.chunk["frames"] += frames
-            self.chunk["duration"] = self.chunk["frames"] / self.track["rate"]
-            start += frames / self.track["rate"]
+            self.chunk["duration"] = self.chunk["frames"] / RATE
+            self.end = self.chunk["start"] + self.chunk["duration"]
+            start += frames / RATE
             if self.chunk["frames"] >= self.limit:
-                self.close()
+                self._close_file()  # Rotation only: the resampler keeps its state.
 
     def close(self) -> None:
+        """End the time range, at a clock gap or at the stop."""
+        try:
+            if self.resampler and self.end is not None:
+                # The resampler holds back about 1 ms: it belongs before the gap.
+                self._write(b"".join(f.to_ndarray().tobytes() for f in self.resampler.resample(None)), self.end)
+        finally:
+            self.resampler = self.end = None
+            self.held = 0.0
+            self._close_file()
+
+    def _close_file(self) -> None:
         if self.wav:
             self.wav.close()
             self.file.close()
@@ -116,10 +158,11 @@ class MeetingRecorder:
             self.started = time.perf_counter()
             for source, device in (("microphone", mic), ("system", loop)):
                 rate, channels = int(device["defaultSampleRate"]), int(device["maxInputChannels"])
-                track = {"source": source, "device": device["name"], "rate": rate, "channels": channels, "chunks": []}
+                track = {"source": source, "device": device["name"], "chunks": []}
                 if self.folder:
                     self._data["tracks"].append(track)
-                    self._writers[source] = TrackWriter(self.folder, track, self._save)
+                    # Converted on the writer thread: the audio callback only queues the native PCM.
+                    self._writers[source] = TrackWriter(self.folder, track, self._save, rate=rate, channels=channels)
                 def callback(pcm, count, info, status, source=source, rate=rate):
                     if self._stop.is_set():
                         return None, pa.paComplete
@@ -180,7 +223,7 @@ class MeetingRecorder:
             for writer in self._writers.values():
                 try:
                     writer.close()
-                except OSError:
+                except Exception:  # Disk or resampler (PyAV errors are not OSError): close the other track too.
                     self.error = "Impossible de finaliser le disque. Les fichiers audio sont récupérables."
 
     def stop(self) -> None:

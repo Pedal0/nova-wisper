@@ -1,6 +1,12 @@
 # shared/free_models
 
-OpenRouter free-model fallback: when the configured free model is gone or busy, another free model from the public catalog takes over, and the one that worked is tried first next time. A paid model is never swapped for a free one.
+OpenRouter free-model fallback.
+
+Free OpenRouter models come and go: a model loses its last provider (HTTP 404) or
+its shared pool is busy (429, 502, 503). When the configured model is itself a
+free one, another free model from OpenRouter's public catalog takes over, and the
+one that worked is tried first next time. A paid model is never swapped for a
+free one: free providers may keep what they receive.
 
 - `_api_root.py` — Strips `/chat/completions` from an API base URL.
 - `_is_free.py` — Tells whether a catalog entry costs nothing.

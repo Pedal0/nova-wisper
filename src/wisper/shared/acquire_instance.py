@@ -1,3 +1,4 @@
+"""A Windows session mutex protects recovery and the shared voice registry."""
 import ctypes
 from ctypes import wintypes
 

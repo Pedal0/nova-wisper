@@ -8,5 +8,5 @@ Helpers used by several parts of Nova: files, HTTP, API key storage, logging, si
 - `free_models/` — OpenRouter free-model fallback for the summary calls.
 - `html_clipboard/` — Windows rich (HTML) clipboard writer.
 - `http/` — Safety checks and redirect-free opening for API requests that carry a key.
-- `logging_setup.py` — Console and rotating-file logging setup.
+- `setup_logging.py` — Console and rotating-file logging setup.
 - `windows_startup/` — The Windows logon (Run key) entry that starts Nova.

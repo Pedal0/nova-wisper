@@ -10,7 +10,6 @@ PENDING: set[str] = {"overlay"}
 EXCEPTIONS: dict[str, str] = {
     "__init__.py": "keeps __version__ (out of scope)",
     "app.py": "entry point named by Nova.spec, NovaDebug.spec, pyproject and the dev command",
-    "shared/logging_setup.py": "holds setup_logging; module name kept for the call sites and the tests that patch it",
 }
 
 

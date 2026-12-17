@@ -43,7 +43,7 @@ def test_hotkey_alias_handles_press_and_release(name, event_name, monkeypatch):
 
 
 def test_read_only_installation_logs_in_local_data(tmp_path, monkeypatch):
-    from wisper.shared import logging_setup
+    from wisper.shared import setup_logging as logging_setup
     target = tmp_path / "local"
     monkeypatch.setenv("NOVA_DATA_DIR", str(target))
     handler_type = logging_setup.RotatingFileHandler

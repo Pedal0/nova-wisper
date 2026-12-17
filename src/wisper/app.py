@@ -18,7 +18,7 @@ from wisper.config import Config, load_config, save_settings
 from wisper.hotkey import HotkeyListener
 from wisper.injector import TextInjector
 from wisper.launcher import AppLauncher
-from wisper.shared.logging_setup import setup_logging
+from wisper.shared.setup_logging import setup_logging
 from wisper.model_assets import COHERE_MODELS, validate_model
 from wisper.model_process import ModelProcess
 from wisper.notes import NoteManager

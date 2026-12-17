@@ -13,7 +13,7 @@ import time
 
 
 def _serve(connection, config, root):
-    from wisper.shared.logging_setup import setup_logging
+    from wisper.shared.setup_logging import setup_logging
     from wisper.transcriber import create_transcriber
     # Own file: two processes cannot share one RotatingFileHandler on Windows.
     setup_logging(config.log_level, path=Path(root) / "nova-engine.log")

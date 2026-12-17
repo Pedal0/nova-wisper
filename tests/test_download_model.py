@@ -8,7 +8,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from wisper.model_assets import COHERE_FILES, COHERE_MODELS, PARAKEET_FILES, cohere_dir
+from wisper.engines.assets.cohere_dir import cohere_dir
+from wisper.engines.assets.constants import COHERE_FILES, COHERE_MODELS, PARAKEET_FILES
 
 
 @pytest.fixture

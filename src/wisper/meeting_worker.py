@@ -242,7 +242,9 @@ def flag_echoes(folder, data, tracks, changed):
 
 def meeting_variant(root: Path, wanted: str) -> tuple[str, str | None]:
     """The Transcribe variant to load and a warning when the wanted one is missing but another is installed."""
-    from wisper.model_assets import COHERE_MODELS, cohere_dir, validate_model
+    from wisper.engines.assets.cohere_dir import cohere_dir
+    from wisper.engines.assets.constants import COHERE_MODELS
+    from wisper.engines.assets.validate_model import validate_model
 
     def installed(variant):
         try:
@@ -274,7 +276,7 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
         diarizer = extractor = None
         try:
             directory = validate_speaker_models(root)
-            from wisper.transcriber import load_sherpa
+            from wisper.engines.parakeet.load_sherpa import load_sherpa
             sherpa = load_sherpa()
             diarization_config = sherpa.OfflineSpeakerDiarizationConfig(
                 segmentation=sherpa.OfflineSpeakerSegmentationModelConfig(
@@ -293,7 +295,7 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
         except (OSError, ValueError, KeyError):
             profiles = {}
             data["warnings"].append("Profils vocaux illisibles ; identification limitée à cette réunion.")
-        from wisper.transcriber import create_transcriber
+        from wisper.engines.create_transcriber import create_transcriber
         variant, warning = meeting_variant(root, config.meeting_model)
         if warning and warning not in data["warnings"]:
             data["warnings"].append(warning)

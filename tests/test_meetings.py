@@ -175,14 +175,14 @@ def test_worker_falls_back_resumes_and_keeps_edits(tmp_path, monkeypatch):
     write_json(folder / "meeting.json", data)
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
     engine = SimpleNamespace(transcribe=lambda audio: "Texte reconnu", unload=lambda: None)
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda cfg, root: engine)
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda cfg, root: engine)
     run_meeting(folder, tmp_path, Config(), threading.Event())
     result = read_json(folder / "meeting.json")
     assert result["state"] == "ready" and result["warnings"]
     assert len(result["segments"]) == 1 and result["segments"][0]["text"] == "Texte reconnu"
     result["segments"][0]["text"] = "Correction conservée"
     write_json(folder / "meeting.json", result)
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda *args: pytest.fail("must not load ASR"))
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda *args: pytest.fail("must not load ASR"))
     run_meeting(folder, tmp_path, Config(), threading.Event())
     result = read_json(folder / "meeting.json")
     assert len(result["segments"]) == 1 and result["segments"][0]["text"] == "Correction conservée"
@@ -204,7 +204,7 @@ def test_worker_cancellation_keeps_completed_passages(tmp_path, monkeypatch):
         cancel.set()
         return "Passage terminé"
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda *args: SimpleNamespace(transcribe=decode, unload=lambda: None))
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda *args: SimpleNamespace(transcribe=decode, unload=lambda: None))
     run_meeting(folder, tmp_path, Config(), cancel)
     result = read_json(folder / "meeting.json")
     assert result["state"] == "cancelled"
@@ -229,7 +229,7 @@ def test_resuming_keeps_manual_text_and_echo_inclusion(tmp_path, monkeypatch):
     edit_segment(data, "mic", "Correction humaine conservée", "a")
     write_json(folder / "meeting.json", data)
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda *args: pytest.fail("manual text must not be retranscribed"))
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda *args: pytest.fail("manual text must not be retranscribed"))
     monkeypatch.setattr("wisper.meeting_worker.audio_window", lambda *args: pytest.fail("manual inclusion must skip echo detection"))
     run_meeting(folder, tmp_path, Config(), threading.Event())
     result = read_json(folder / "meeting.json")

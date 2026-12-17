@@ -4,8 +4,9 @@ import types
 
 import pytest
 
-from wisper import transcriber
-from wisper.transcriber import Transcriber, sherpa_has_cuda
+from wisper.engines.parakeet.transcriber import load
+from wisper.engines.parakeet.sherpa_has_cuda import sherpa_has_cuda
+from wisper.engines.parakeet.transcriber.transcriber import Transcriber
 
 
 def _fake_spec(origin):
@@ -28,7 +29,7 @@ def test_sherpa_has_cuda_detects_the_cuda_provider_dll(tmp_path, monkeypatch):
 ])
 def test_parakeet_provider_follows_device_and_build(monkeypatch, device, has_cuda, expected):
     calls = []
-    monkeypatch.setattr(transcriber, "sherpa_has_cuda", lambda: has_cuda)
+    monkeypatch.setattr(load, "sherpa_has_cuda", lambda: has_cuda)
     monkeypatch.setattr(Transcriber, "_build", staticmethod(lambda model_dir, provider: calls.append(provider) or object()))
     Transcriber("unused", device=device)
     assert calls == expected
@@ -41,7 +42,7 @@ def test_parakeet_falls_back_to_cpu_when_cuda_fails(monkeypatch):
         if provider == "cuda":
             raise RuntimeError("no CUDA device")
         return object()
-    monkeypatch.setattr(transcriber, "sherpa_has_cuda", lambda: True)
+    monkeypatch.setattr(load, "sherpa_has_cuda", lambda: True)
     monkeypatch.setattr(Transcriber, "_build", staticmethod(build))
     assert Transcriber("unused", device="cuda").loaded
     assert calls == ["cuda", "cpu"]

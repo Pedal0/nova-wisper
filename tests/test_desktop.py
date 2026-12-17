@@ -11,7 +11,7 @@ import pytest
 
 
 def test_frozen_sherpa_preloads_its_bundled_runtime(tmp_path, monkeypatch):
-    from wisper.transcriber import load_sherpa
+    from wisper.engines.parakeet.load_sherpa import load_sherpa
     internal = tmp_path / "_internal"
     dll = internal / "sherpa_onnx/lib/onnxruntime.dll"
     dll.parent.mkdir(parents=True)

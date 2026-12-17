@@ -40,7 +40,7 @@ def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, mo
             decodes.append(audio.size)
             return f"Passage numéro {len(decodes)}"
         return SimpleNamespace(transcribe=decode, unload=lambda: unloads.append(True))
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", engine)
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", engine)
     worker = threading.Thread(target=run_meeting, args=(folder, tmp_path, Config(), cancel, True))
     worker.start()
     try:
@@ -248,7 +248,7 @@ class TimedEngine:
 
 def two_second_meeting(tmp_path, monkeypatch, engine):
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda config, root: engine)
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda config, root: engine)
     folder = create_meeting(tmp_path)
     track = {"source": "system", "rate": 16000, "channels": 1, "chunks": []}
     capture = {"version": 1, "state": "recording", "duration": 0, "tracks": [track], "warnings": []}

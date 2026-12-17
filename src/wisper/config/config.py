@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import math
 
 from wisper.config.selected_model_dir import selected_model_dir
-from wisper.model_assets import COHERE_MODELS, PARAKEET_DIR
+from wisper.engines.assets.constants import COHERE_MODELS, PARAKEET_DIR
 from wisper.shared.http.check_api_url import check_api_url
 
 

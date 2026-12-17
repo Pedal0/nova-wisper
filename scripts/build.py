@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from wisper.config.load_config import load_config
-from wisper.model_assets import validate_model
+from wisper.engines.assets.validate_model import validate_model
 
 ROOT      = Path(__file__).resolve().parents[1]
 MODELS    = ROOT / "models"

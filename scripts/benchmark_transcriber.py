@@ -9,7 +9,7 @@ import psutil
 import soundfile as sf
 
 from wisper.config.config import Config
-from wisper.transcriber import create_transcriber
+from wisper.engines.create_transcriber import create_transcriber
 
 
 def main() -> None:

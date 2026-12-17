@@ -304,9 +304,7 @@ nova/
 │   ├── app.py           # entry point
 │   ├── orchestrator.py  # state machine: IDLE → CAPTURE → INJECT
 │   ├── audio_capture.py # microphone recording
-│   ├── transcriber.py   # Parakeet wrapper and backend selection
-│   ├── cohere_transcriber.py # local Transformers adapter
-│   ├── model_assets.py  # pinned checkpoints and required files
+│   ├── engines/         # Parakeet and Cohere transcribers, model assets, child process
 │   ├── injector.py      # text injection via pynput
 │   ├── hotkey.py        # push-to-talk key listener
 │   ├── notes.py         # voice note capture + notepad UI

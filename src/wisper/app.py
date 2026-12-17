@@ -21,8 +21,9 @@ from wisper.hotkey import HotkeyListener
 from wisper.injector import TextInjector
 from wisper.launcher import AppLauncher
 from wisper.shared.setup_logging import setup_logging
-from wisper.model_assets import COHERE_MODELS, validate_model
-from wisper.model_process import ModelProcess
+from wisper.engines.assets.constants import COHERE_MODELS
+from wisper.engines.assets.validate_model import validate_model
+from wisper.engines.model_process.model_process import ModelProcess
 from wisper.notes import NoteManager
 from wisper.orchestrator import Orchestrator
 from wisper.overlay import OverlayHUD

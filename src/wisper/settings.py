@@ -48,7 +48,8 @@ SAVED = "Enregistré. Réunions/API : prochaine utilisation. Dictée/raccourci :
 
 def model_statuses(root) -> str:
     from wisper.meeting_models import DIRECTORY
-    from wisper.model_assets import cohere_dir, validate_model
+    from wisper.engines.assets.cohere_dir import cohere_dir
+    from wisper.engines.assets.validate_model import validate_model
     statuses = []
     for variant in ("nano", "2.0"):
         try:

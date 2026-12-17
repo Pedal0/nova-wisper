@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wisper.transcriber import Transcriber
+from wisper.engines.parakeet.transcriber.transcriber import Transcriber
 
 MODEL_DIR = Path("models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")
 pytestmark = pytest.mark.skipif(

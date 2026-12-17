@@ -1,5 +1,6 @@
 from wisper.meeting_worker import meeting_variant
-from wisper.model_assets import COHERE_FILES, cohere_dir
+from wisper.engines.assets.cohere_dir import cohere_dir
+from wisper.engines.assets.constants import COHERE_FILES
 
 
 def install(root, variant):

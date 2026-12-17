@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from wisper.model_assets import cohere_dir
+from wisper.engines.assets.cohere_dir import cohere_dir
 
 
 def selected_model_dir(self, root: Path) -> Path:

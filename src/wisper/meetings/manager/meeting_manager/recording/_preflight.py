@@ -7,7 +7,7 @@ import tkinter as tk
 from wisper.meetings.capture.meeting_recorder.meeting_recorder import MeetingRecorder
 from wisper.meetings.capture.devices import devices
 from wisper.meetings.manager.constants import PREFLIGHT_NOTICE
-from wisper.windows_ui import window
+from wisper.ui.tk.windows_ui.window import window
 
 
 def _preflight(self):

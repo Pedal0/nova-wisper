@@ -2,7 +2,8 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 
 from wisper.meetings.summary.render.minutes_html import minutes_html
-from wisper.windows_ui import text_area, window
+from wisper.ui.tk.windows_ui.text_area import text_area
+from wisper.ui.tk.windows_ui.window import window
 
 
 def _show_translation(self, result, stale=False):

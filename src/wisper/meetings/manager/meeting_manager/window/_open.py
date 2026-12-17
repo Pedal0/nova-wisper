@@ -5,7 +5,8 @@ from wisper.meetings.manager.stand_ins._button import _Button
 from wisper.meetings.manager.stand_ins._text import _Text
 from wisper.meetings.manager.stand_ins._tree import _Tree
 from wisper.meetings.manager.stand_ins._window import _Window
-from wisper.windows_ui import text_area, window
+from wisper.ui.tk.windows_ui.text_area import text_area
+from wisper.ui.tk.windows_ui.window import window
 
 
 def _open(self):

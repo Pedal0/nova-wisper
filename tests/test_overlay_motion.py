@@ -1,17 +1,45 @@
 """Native HUD regressions: late frames, interruptions and growing ASR previews."""
+import importlib
 import math
 import ctypes
+import pkgutil
+import time
+from ctypes import wintypes
 from types import SimpleNamespace
 
 import pytest
 
-from wisper.overlay import overlay as ui
+import wisper.ui.tk.overlay as overlay
+from wisper.ui.tk.overlay._pill_layers import _pill_layers
+from wisper.ui.tk.overlay._reduced_motion import _reduced_motion
+from wisper.ui.tk.overlay._screen_bottom_center import _screen_bottom_center
+from wisper.ui.tk.overlay.constants import _AMBIENT_FRAMES
+from wisper.ui.tk.overlay.overlay_hud.overlay_hud import OverlayHUD
+
+
+READERS = {}  # name -> overlay modules reading it, found once while nothing is patched
+
+
+def patch_readers(monkeypatch, name, original, value):
+    """Patches `name` in every overlay module that reads it (the one that defines it excepted)."""
+    if name not in READERS:
+        modules = [importlib.import_module(info.name)
+                   for info in pkgutil.walk_packages(overlay.__path__, overlay.__name__ + ".")]
+        READERS[name] = [m for m in modules if getattr(m, name, None) is original
+                         and m.__name__ != getattr(original, "__module__", None)]
+    assert READERS[name], f"no overlay module reads {name}"
+    for module in READERS[name]:
+        monkeypatch.setattr(module, name, value)
+
+
+def reduced_motion(monkeypatch, value):
+    patch_readers(monkeypatch, "_reduced_motion", _reduced_motion, lambda: value)
 
 
 @pytest.fixture
 def hud(monkeypatch):
-    monkeypatch.setattr(ui, "_reduced_motion", lambda: False)
-    value = ui.OverlayHUD(width=220)
+    reduced_motion(monkeypatch, False)
+    value = OverlayHUD(width=220)
     try:
         value.create_window()
     except Exception as exc:
@@ -24,7 +52,7 @@ def hud(monkeypatch):
 @pytest.fixture
 def clock(monkeypatch, hud):
     now = [100.0]
-    monkeypatch.setattr(ui, "time", SimpleNamespace(perf_counter=lambda: now[0]))
+    patch_readers(monkeypatch, "time", time, SimpleNamespace(perf_counter=lambda: now[0]))
     def advance(seconds):
         now[0] += seconds
         if hud._tick_after:
@@ -174,11 +202,11 @@ def test_new_dictation_cancels_old_completion_and_old_updates(hud):
 def test_primary_work_area_position_is_bottom_center_above_taskbar(monkeypatch):
     def work_area(action, _arg, pointer, _flags):
         assert action == 0x30
-        rect = ctypes.cast(pointer, ctypes.POINTER(ui.wintypes.RECT)).contents
+        rect = ctypes.cast(pointer, ctypes.POINTER(wintypes.RECT)).contents
         rect.left, rect.top, rect.right, rect.bottom = 100, 200, 1500, 900
         return 1
-    monkeypatch.setattr(ui.ctypes.windll, "user32", SimpleNamespace(SystemParametersInfoW=work_area))
-    assert ui._screen_bottom_center(400, 120) == (600, 740)
+    monkeypatch.setattr(ctypes.windll, "user32", SimpleNamespace(SystemParametersInfoW=work_area))
+    assert _screen_bottom_center(400, 120) == (600, 740)
 
 
 def test_compact_hud_keeps_text_and_wave_without_dashboard_chrome(hud):
@@ -192,7 +220,7 @@ def test_compact_hud_keeps_text_and_wave_without_dashboard_chrome(hud):
 
 
 def test_spectral_halo_lives_outside_dark_opaque_glass():
-    body, halo = ui._pill_layers(380, 90, 356, 66)
+    body, halo = _pill_layers(380, 90, 356, 66)
     assert body.getpixel((8, 45))[3] == 0  # Tk must show the chroma key, not dark premultiplied pixels.
     assert body.getpixel((371, 45))[3] == 0
     assert body.getpixel((190, 45))[3] == 255 and max(body.getpixel((190, 45))[:3]) < 55
@@ -202,12 +230,12 @@ def test_spectral_halo_lives_outside_dark_opaque_glass():
 
 
 def test_rim_and_halo_colors_travel_around_the_pill():
-    first, glow = ui._pill_layers(380, 90, 356, 66)
-    moved, moved_glow = ui._pill_layers(380, 90, 356, 66, phase=.25)
+    first, glow = _pill_layers(380, 90, 356, 66)
+    moved, moved_glow = _pill_layers(380, 90, 356, 66, phase=.25)
     assert first.getpixel((190, 12)) != moved.getpixel((190, 12))
     assert first.getpixel((190, 77)) != moved.getpixel((190, 77))
     assert glow.getpixel((190, 5)) != moved_glow.getpixel((190, 5))
-    assert first.getpixel((190, 12)) == ui._pill_layers(380, 90, 356, 66, phase=1)[0].getpixel((190, 12))
+    assert first.getpixel((190, 12)) == _pill_layers(380, 90, 356, 66, phase=1)[0].getpixel((190, 12))
 
 
 def test_halo_is_behind_tk_click_through_and_closes_with_it(hud, clock):
@@ -254,15 +282,15 @@ def test_halo_moves_by_precomputed_frames_without_rerendering(hud, clock):
     first = hud._canvas.itemcget(hud._pill_img_id, "image")
     clock(.3)
     assert hud._canvas.itemcget(hud._pill_img_id, "image") != first
-    assert len(hud._ambient_frames) == ui._AMBIENT_FRAMES
+    assert len(hud._ambient_frames) == _AMBIENT_FRAMES
 
 
 def test_unavailable_halo_keeps_tk_capsule_without_glow_buffers(monkeypatch):
     def unavailable(*args):
         raise OSError("Layered windows unavailable")
-    monkeypatch.setattr(ui, "HaloWindow", unavailable)
-    monkeypatch.setattr(ui, "_reduced_motion", lambda: True)
-    value = ui.OverlayHUD()
+    monkeypatch.setattr("wisper.ui.tk.overlay.overlay_hud.build.create_window.HaloWindow", unavailable)
+    reduced_motion(monkeypatch, True)
+    value = OverlayHUD()
     try:
         value.create_window()
     except Exception as exc:
@@ -287,7 +315,7 @@ def test_failed_halo_update_releases_unused_glow_buffers(hud, monkeypatch):
 
 
 def test_reduced_motion_skips_stage_delays_but_keeps_confirmation(hud, monkeypatch):
-    monkeypatch.setattr(ui, "_reduced_motion", lambda: True)
+    reduced_motion(monkeypatch, True)
     hud.show()
     hud._root.update()
     hud.processing()
@@ -301,7 +329,7 @@ def test_reduced_motion_skips_stage_delays_but_keeps_confirmation(hud, monkeypat
 
 
 def test_reduced_motion_shows_text_immediately_without_animation_timers(hud, monkeypatch):
-    monkeypatch.setattr(ui, "_reduced_motion", lambda: True)
+    reduced_motion(monkeypatch, True)
     show(hud)
     hud._start_type("Transcription disponible")
     assert hud._current_text == "Transcription disponible"
@@ -316,7 +344,7 @@ def test_reduced_motion_shows_text_immediately_without_animation_timers(hud, mon
 
 def test_timer_precision_is_balanced_on_window_destruction(hud, monkeypatch):
     calls = []
-    monkeypatch.setattr(ui.ctypes.windll, "winmm", SimpleNamespace(
+    monkeypatch.setattr(ctypes.windll, "winmm", SimpleNamespace(
         timeBeginPeriod=lambda period: calls.append(("begin", period)) or 0,
         timeEndPeriod=lambda period: calls.append(("end", period)) or 0))
     show(hud)

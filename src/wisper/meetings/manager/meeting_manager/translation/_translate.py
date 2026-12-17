@@ -2,7 +2,7 @@ from tkinter import ttk
 import tkinter as tk
 
 from wisper.meetings.store.read_meeting import read_meeting
-from wisper.windows_ui import window
+from wisper.ui.tk.windows_ui.window import window
 
 
 def _translate(self):

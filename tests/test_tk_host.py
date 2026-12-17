@@ -2,7 +2,7 @@ import threading
 
 import pytest
 
-from wisper.tk_host import TkHost
+from wisper.ui.tk.tk_host.tk_host import TkHost
 
 
 def test_tk_host_runs_windows_on_its_own_thread():

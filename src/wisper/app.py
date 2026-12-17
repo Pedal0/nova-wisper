@@ -26,8 +26,10 @@ from wisper.engines.assets.validate_model import validate_model
 from wisper.engines.model_process.model_process import ModelProcess
 from wisper.notes.note_manager.note_manager import NoteManager
 from wisper.dictation.orchestrator.orchestrator import Orchestrator
-from wisper.overlay import OverlayHUD
-from wisper.ui_bridge import RunePill, RuneUI, find_ui_exe
+from wisper.ui.rune.find_ui_exe import find_ui_exe
+from wisper.ui.rune.rune_pill import RunePill
+from wisper.ui.rune.rune_ui.rune_ui import RuneUI
+from wisper.ui.tk.overlay.overlay_hud.overlay_hud import OverlayHUD
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +139,7 @@ def main() -> int:
     if ui_exe:
         ui = RuneUI(ui_exe, _root() / "nova-ui.log", on_event=on_ui_event, on_exit=lambda code: None)
         if ui.start():
-            from wisper.tk_host import TkHost
+            from wisper.ui.tk.tk_host.tk_host import TkHost
             tk_host = TkHost()  # the windows not drawn by Rune yet keep running on tkinter
         else:
             # A Rune build has no tkinter interface to fall back on: the tkinter build is a separate one.
@@ -213,7 +215,7 @@ def main() -> int:
 
     hotkey = HotkeyListener(cfg.hotkey, on_press=guarded_press, on_release=guarded_release)
 
-    from wisper.tray import TrayApp
+    from wisper.ui.tk.tray_app.tray_app import TrayApp
 
     def on_toggle(state: bool) -> None:
         nonlocal listening
@@ -362,7 +364,7 @@ def main() -> int:
         is_recording=lambda: meetings_manager.recording,
         is_meeting_busy=lambda: meetings_manager.busy,
     )
-    from wisper.rune_tray import RuneTray
+    from wisper.ui.rune.rune_tray.rune_tray import RuneTray
     tray = RuneTray(ui=ui, **tray_args) if ui else TrayApp(**tray_args)
 
     def _start_background() -> None:

@@ -3,7 +3,7 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = [('config.yaml', '.')]
 binaries = []
-hiddenimports = ['wisper.overlay']
+hiddenimports = ['wisper.ui.tk.overlay.overlay_hud.overlay_hud']
 tmp_ret = collect_all('sherpa_onnx')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('pyaudiowpatch')

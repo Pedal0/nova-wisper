@@ -9,11 +9,6 @@ The Nova push-to-talk dictation app: hotkey, microphone, local transcription, te
 - `launcher/` — voice-command extraction, the LLM call and the application launcher.
 - `meetings/` — meeting features: manager, document store, voices, speaker models and audio capture.
 - `notes/` — voice notes storage, notepad window and Rune publishing.
-- `overlay/` — the recording overlay and halo.
-- `rune_tray.py` — tray menu in the Rune UI.
 - `settings/` — the Paramètres window: settings tables, model statuses and the window class.
 - `shared/` — helpers used by several parts: files, HTTP, API key, logging, clipboard, startup entry.
-- `tk_host.py` — withdrawn Tk root on its own thread for tkinter windows.
-- `tray.py` — system tray icon.
-- `ui_bridge.py` — JSON-line link to nova-ui.exe (Rune).
-- `windows_ui.py` — shared native Tk widgets for settings and meeting windows.
+- `ui/` — the Rune bridge and the tkinter tray, overlay and shared windows.

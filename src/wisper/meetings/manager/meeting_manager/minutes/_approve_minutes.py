@@ -1,7 +1,8 @@
 from tkinter import ttk
 import threading
 
-from wisper.windows_ui import text_area, window
+from wisper.ui.tk.windows_ui.text_area import text_area
+from wisper.ui.tk.windows_ui.window import window
 
 
 def _approve_minutes(self, config, payload, *, translation=False):

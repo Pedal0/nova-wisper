@@ -4,7 +4,8 @@ from tkinter import messagebox, ttk
 from wisper.settings.constants import CHOICES, NOTES, SECTIONS
 from wisper.settings.model_statuses import model_statuses
 from wisper.shared.api_key.load_api_key import load_api_key
-from wisper.windows_ui import scroll_form, window
+from wisper.ui.tk.windows_ui.scroll_form import scroll_form
+from wisper.ui.tk.windows_ui.window import window
 
 
 def _open(self):

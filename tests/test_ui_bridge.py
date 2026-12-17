@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from wisper.ui_bridge import RunePill, RuneUI, find_ui_exe
+from wisper.ui.rune.find_ui_exe import find_ui_exe
+from wisper.ui.rune.rune_pill import RunePill
+from wisper.ui.rune.rune_ui.rune_ui import RuneUI
 
 FAKE = [sys.executable, str(Path(__file__).with_name("fake_ui.py"))]
 

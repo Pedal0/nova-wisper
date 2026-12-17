@@ -5,8 +5,8 @@ from pathlib import Path
 import wisper
 
 SRC = Path(wisper.__file__).parent
-MIGRATED: list[str] = ["free_models.py", "api_key.py", "logging_setup.py", "instance.py", "html_clipboard.py", "config.py", "model_assets.py", "transcriber.py", "cohere_transcriber.py", "model_process.py", "orchestrator.py", "audio_capture.py", "hotkey.py", "injector.py", "notes.py", "launcher.py", "settings.py", "meetings.py", "meeting_store.py", "meeting_models.py", "meeting_capture.py", "meeting_import.py", "meeting_worker.py", "meeting_summary.py"]
-PENDING: set[str] = {"overlay"}
+MIGRATED: list[str] = ["free_models.py", "api_key.py", "logging_setup.py", "instance.py", "html_clipboard.py", "config.py", "model_assets.py", "transcriber.py", "cohere_transcriber.py", "model_process.py", "orchestrator.py", "audio_capture.py", "hotkey.py", "injector.py", "notes.py", "launcher.py", "settings.py", "meetings.py", "meeting_store.py", "meeting_models.py", "meeting_capture.py", "meeting_import.py", "meeting_worker.py", "meeting_summary.py", "ui_bridge.py", "rune_tray.py", "tray.py", "tk_host.py", "windows_ui.py"]
+PENDING: set[str] = set()
 EXCEPTIONS: dict[str, str] = {
     "__init__.py": "keeps __version__ (out of scope)",
     "dictation/text_injector.py": "small class: every method ≤ 5 lines",
@@ -16,6 +16,9 @@ EXCEPTIONS: dict[str, str] = {
     "meetings/manager/stand_ins/_book.py": "small stand-in widget class",
     "meetings/manager/stand_ins/_button.py": "small stand-in widget class",
     "meetings/manager/stand_ins/_window.py": "small stand-in widget class",
+    "ui/rune/rune_pill.py": "small class: every method ≤ 2 lines",
+    "ui/tk/halo/_bitmap_header.py": "ctypes structure",
+    "ui/tk/halo/_blend.py": "ctypes structure",
     "app.py": "entry point named by Nova.spec, NovaDebug.spec, pyproject and the dev command",
 }
 

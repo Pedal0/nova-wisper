@@ -14,7 +14,7 @@ The Nova push-to-talk dictation app: hotkey, microphone, local transcription, te
 - `meeting_summary.py` — structured meeting minutes sent to the configured API.
 - `meeting_worker.py` — incremental speaker turns and ASR in a disposable process.
 - `meetings.py` — meeting lifecycle and Tk review windows.
-- `notes.py` — dictated notes manager.
+- `notes/` — voice notes storage, notepad window and Rune publishing.
 - `overlay/` — the recording overlay and halo.
 - `rune_tray.py` — tray menu in the Rune UI.
 - `settings.py` — the Tk settings window.

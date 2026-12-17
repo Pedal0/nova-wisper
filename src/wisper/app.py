@@ -24,7 +24,7 @@ from wisper.shared.setup_logging import setup_logging
 from wisper.engines.assets.constants import COHERE_MODELS
 from wisper.engines.assets.validate_model import validate_model
 from wisper.engines.model_process.model_process import ModelProcess
-from wisper.notes import NoteManager
+from wisper.notes.note_manager.note_manager import NoteManager
 from wisper.dictation.orchestrator.orchestrator import Orchestrator
 from wisper.overlay import OverlayHUD
 from wisper.ui_bridge import RunePill, RuneUI, find_ui_exe

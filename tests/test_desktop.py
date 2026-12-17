@@ -63,13 +63,14 @@ def test_read_only_installation_logs_in_local_data(tmp_path, monkeypatch):
 
 
 def test_failed_note_save_keeps_old_file_and_unsaved_text(tmp_path, monkeypatch, caplog):
-    from wisper import notes
+    import tkinter.messagebox
+    from wisper.notes.note_manager.note_manager import NoteManager
     path = tmp_path / "notes.json"
     path.write_text("[]", encoding="utf-8")
     errors = []
-    manager = notes.NoteManager(lambda fn: fn(), path)
+    manager = NoteManager(lambda fn: fn(), path)
     monkeypatch.setattr(manager, "_open_or_refresh", lambda: None)
-    monkeypatch.setattr(notes.messagebox, "showerror", lambda *args, **kwargs: errors.append(args))
+    monkeypatch.setattr(tkinter.messagebox, "showerror", lambda *args, **kwargs: errors.append(args))
     def disk_full(*args):
         raise OSError("disk full")
     monkeypatch.setattr(Path, "replace", disk_full)

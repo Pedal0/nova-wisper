@@ -1,7 +1,8 @@
 import json
 from datetime import datetime
 
-from wisper.notes import NoteManager, stamp
+from wisper.notes.note_manager.note_manager import NoteManager
+from wisper.notes.stamp import stamp
 
 
 def manager(tmp_path, published):

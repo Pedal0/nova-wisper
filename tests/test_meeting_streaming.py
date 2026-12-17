@@ -268,6 +268,43 @@ def test_passages_are_cut_at_sentence_ends_not_at_the_10s_file_boundary(tmp_path
     assert result["asr_until"] == {"system": 2.0} and result["processed_until"] == 2.0
 
 
+def test_while_recording_the_open_sentence_waits_for_the_next_batch(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
+    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda config, root: TimedEngine())
+    first = threading.Event()
+    def checkpoint(path, data):
+        write_json(path, data)
+        if data["segments"]:
+            first.set()
+    monkeypatch.setattr("wisper.meeting_worker.write_json", checkpoint)
+    folder = create_meeting(tmp_path)
+    track = {"source": "system", "rate": 16000, "channels": 1, "chunks": []}
+    capture = {"version": 1, "state": "recording", "duration": 1.5, "tracks": [track], "warnings": []}
+    save_capture = lambda: write_json(folder / "capture.json", capture)
+    writer = TrackWriter(folder, track, save_capture, seconds=1)
+    timeline = np.round(np.arange(40000) / 16).astype("<i2")  # sample value = its time in ms
+    writer.append(timeline[:24000].tobytes(), 0)
+    save_capture()
+    cancel = threading.Event()
+    worker = threading.Thread(target=run_meeting, args=(folder, tmp_path, Config(), cancel, True))
+    worker.start()
+    try:
+        assert first.wait(10)
+        assert [s["text"] for s in read_meeting(folder / "meeting.json")["segments"]] == ["Bonjour à tous."]
+        writer.append(timeline[24000:].tobytes(), 1.5)
+        writer.close()
+        capture.update(state="recorded", duration=2.5)
+        save_capture()
+        worker.join(10)
+        result = read_meeting(folder / "meeting.json")
+        assert result["state"] == "ready"
+        assert [s["text"] for s in result["segments"]] == ["Bonjour à tous.", "Je dicte un texte."]
+    finally:
+        cancel.set()
+        worker.join(10)
+        writer.close()
+
+
 def test_without_word_times_a_passage_is_kept_whole(tmp_path, monkeypatch):
     engine = TimedEngine()
     engine.transcribe_timed = lambda audio: None  # Cohere without torchaudio

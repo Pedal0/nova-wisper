@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 import math
 
-from wisper.model_assets import COHERE_MODELS, PARAKEET_DIR, cohere_dir
+from wisper.config.selected_model_dir import selected_model_dir
+from wisper.model_assets import COHERE_MODELS, PARAKEET_DIR
 from wisper.shared.http.check_api_url import check_api_url
 
 
@@ -77,7 +77,4 @@ class Config:
             if type(getattr(self, name)) is not int or getattr(self, name) < minimum:
                 raise ValueError(f"{name} doit être un entier ≥ {minimum}")
 
-    def selected_model_dir(self, root: Path) -> Path:
-        if self.backend == "parakeet":
-            return root / self.model_dir
-        return root / (self.cohere_model_dir or cohere_dir(self.cohere_model))
+    selected_model_dir = selected_model_dir

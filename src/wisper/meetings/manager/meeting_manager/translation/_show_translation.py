@@ -1,7 +1,7 @@
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-from wisper.meeting_summary import minutes_html
+from wisper.meetings.summary.render.minutes_html import minutes_html
 from wisper.windows_ui import text_area, window
 
 

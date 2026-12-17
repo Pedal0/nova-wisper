@@ -6,7 +6,7 @@ from wisper.shared.files.write_json import write_json
 
 
 def _launch(self, folder, acquired=False, live=False):
-    from wisper.meeting_worker import run_meeting
+    from wisper.meetings.worker.run_meeting import run_meeting
     self.save_pending()
     self.busy = True
     self.transcribing = True

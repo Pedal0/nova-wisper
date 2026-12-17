@@ -1,5 +1,5 @@
 from wisper.meetings.store.read_meeting import read_meeting
-from wisper.meeting_summary import translate_minutes
+from wisper.meetings.summary.translation.translate_minutes import translate_minutes
 from wisper.shared.files.write_json import write_json
 
 

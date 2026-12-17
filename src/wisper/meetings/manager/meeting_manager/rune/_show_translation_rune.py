@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from wisper.meeting_summary import minutes_html
+from wisper.meetings.summary.render.minutes_html import minutes_html
 
 
 def _show_translation_rune(self, result, stale):

@@ -1,4 +1,5 @@
-from wisper.meeting_summary import follow_minutes, minutes_text
+from wisper.meetings.summary.minutes.follow_minutes import follow_minutes
+from wisper.meetings.summary.render.minutes_text import minutes_text
 from wisper.meetings.store.read_meeting import read_meeting
 from wisper.shared.files.write_json import write_json
 

@@ -7,9 +7,6 @@ The Nova push-to-talk dictation app: hotkey, microphone, local transcription, te
 - `dictation/` — push-to-talk dictation: hotkey, microphone, state machine and text injection.
 - `engines/` — the speech engines (Parakeet, Cohere), their model files and the child process that hosts them.
 - `launcher/` — voice-command extraction, the LLM call and the application launcher.
-- `meeting_import.py` — local transcript and audio/video imports.
-- `meeting_summary.py` — structured meeting minutes sent to the configured API.
-- `meeting_worker.py` — incremental speaker turns and ASR in a disposable process.
 - `meetings/` — meeting features: manager, document store, voices, speaker models and audio capture.
 - `notes/` — voice notes storage, notepad window and Rune publishing.
 - `overlay/` — the recording overlay and halo.

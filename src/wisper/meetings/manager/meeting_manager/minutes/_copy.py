@@ -1,4 +1,4 @@
-from wisper.meeting_summary import minutes_html
+from wisper.meetings.summary.render.minutes_html import minutes_html
 from wisper.meetings.store.read_meeting import read_meeting
 
 

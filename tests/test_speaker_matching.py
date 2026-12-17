@@ -4,7 +4,7 @@ import math
 import numpy as np
 
 from wisper.meetings.speaker_models.constants import EMBEDDING_MODEL
-from wisper.meeting_worker import speaker_for
+from wisper.meetings.worker.voices.speaker_for import speaker_for
 
 
 def voice(cosine_to_x: float, side: int = 1):

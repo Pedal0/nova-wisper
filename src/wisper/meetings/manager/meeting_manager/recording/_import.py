@@ -8,7 +8,8 @@ from wisper.meetings.store.read_meeting import read_meeting
 def _import(self, path=None):
     if self.busy or self.probe or self._closing.is_set():
         return
-    from wisper.meeting_import import FILE_TYPES, import_meeting
+    from wisper.meetings.importing.constants import FILE_TYPES
+    from wisper.meetings.importing.import_meeting import import_meeting
     if path is None:
         if self.publish:
             return  # Rune opens the native file dialog itself and sends meeting.import with the path

@@ -16,8 +16,11 @@ from wisper.meetings.store.read_json import read_json
 from wisper.meetings.store.read_meeting import read_meeting
 from wisper.meetings.store.recover_meeting import recover_meeting
 from wisper.shared.files.write_json import write_json
-from wisper.meeting_summary import generate_minutes, follow_minutes
-from wisper.meeting_worker import continues, diarize_chunk, run_meeting
+from wisper.meetings.summary.minutes.follow_minutes import follow_minutes
+from wisper.meetings.summary.minutes.generate_minutes import generate_minutes
+from wisper.meetings.worker.run_meeting import run_meeting
+from wisper.meetings.worker.text.continues import continues
+from wisper.meetings.worker.voices.diarize_chunk import diarize_chunk
 
 
 def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, monkeypatch):
@@ -36,7 +39,7 @@ def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, mo
         count = sum(s.get("done", False) for s in data["segments"])
         if count:
             checkpoints[count - 1].set()
-    monkeypatch.setattr("wisper.meeting_worker.write_json", checkpoint)
+    monkeypatch.setattr("wisper.meetings.worker.run_meeting.write_json", checkpoint)
     def engine(config, root):
         assert config.language == "auto" and config.cohere_model == "2.0"
         loads.append(True)
@@ -81,7 +84,7 @@ def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, mo
 
 def test_diarization_pads_native_windows_without_extending_audio_timestamps(tmp_path, monkeypatch):
     samples = np.ones(round(10.9 * 16000), dtype=np.float32)
-    monkeypatch.setattr("wisper.meeting_worker.audio_window", lambda *args: samples)
+    monkeypatch.setattr("wisper.meetings.worker.voices.diarize_chunk.audio_window", lambda *args: samples)
     received = []
     def process(audio):
         received.append(audio)
@@ -143,7 +146,7 @@ def test_minutes_reuse_closed_sections_and_merges_but_invalidate_edits_and_desti
     def request(config, key, payload):
         requests.append(payload)
         return summary_response(payload)
-    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", request)
     def generate(partial=True, config=cfg):
         return generate_minutes(data, config, "", threading.Event(), cache=cache, partial=partial,
                                 approve=lambda payload: approvals.append(payload) or True)
@@ -179,7 +182,7 @@ def test_action_owner_can_be_a_participant_speaking_in_another_section(monkeypat
         assert json.loads(payload)["participants"] == {"a": "Alice", "b": "Bob"}
         return {"summary": "Document", "context": "Projet", "decisions": [],
                 "actions": [{"task": "Préparer le document", "sources": ["s1"], "owners": ["b"], "due": None}]}
-    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", request)
     assert generate_minutes(data, cfg, "", threading.Event())["actions"][0]["owners"] == ["b"]
 
 
@@ -193,7 +196,7 @@ def test_failed_summary_merge_keeps_successful_sections_and_requires_confirmatio
         if "partial_minutes" in json.loads(payload):
             raise RuntimeError("API indisponible")
         return summary_response(payload)
-    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", request)
     with pytest.raises(RuntimeError):
         generate_minutes(data, cfg, "", threading.Event(), cache=cache,
                          checkpoint=lambda value: write_json(tmp_path / "cache.json", value))
@@ -213,7 +216,7 @@ def test_summary_follows_transcription_and_only_finishes_when_ready(tmp_path, mo
     cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
     saved, cancel = threading.Event(), threading.Event()
     requests, results = [], []
-    monkeypatch.setattr("wisper.meeting_summary._request", lambda cfg, key, payload: requests.append(payload) or summary_response(payload))
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", lambda cfg, key, payload: requests.append(payload) or summary_response(payload))
     def progress(value):
         if value.startswith("CR provisoire enregistré"):
             saved.set()

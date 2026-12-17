@@ -95,7 +95,7 @@ def main() -> int:
         return 1 if args.check_meeting else 0
     if args.check_meeting:
         from wisper.meetings.store.read_meeting import read_meeting
-        from wisper.meeting_worker import run_meeting
+        from wisper.meetings.worker.run_meeting import run_meeting
         context = mp.get_context("spawn")
         process = context.Process(target=run_meeting, args=(args.check_meeting.resolve(), _root(), cfg, context.Event()))
         process.start()

@@ -15,7 +15,7 @@ def _open(self):
             self.list, self.segments, self.summary, self.book = _Tree(), _Tree(), _Text(), _Book()
             self.record_button, self.import_button = _Button(), _Button()
             self.meters = {"microphone": {}, "system": {}}
-            from wisper.meeting_import import MEDIA_FORMATS, TEXT_FORMATS
+            from wisper.meetings.importing.constants import MEDIA_FORMATS, TEXT_FORMATS
             self._import_types = sorted(suffix.lstrip(".") for suffix in TEXT_FORMATS | MEDIA_FORMATS)
         self.win.deiconify()
         self._refresh_list()

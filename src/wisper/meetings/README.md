@@ -7,3 +7,6 @@ Meeting features of Nova, grouped by role.
 - `voices/` — voice prints and saved speaker profiles.
 - `speaker_models/` — pinned speaker ONNX assets and their validation.
 - `capture/` — audio device listing and the two-track recorder.
+- `importing/` — local transcript and audio/video imports.
+- `worker/` — incremental speaker turns and ASR in a disposable process.
+- `summary/` — structured minutes sent to the configured API.

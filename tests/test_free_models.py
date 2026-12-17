@@ -150,22 +150,22 @@ def _api(monkeypatch, replies):
 
 def test_minutes_request_falls_back_to_a_free_model(monkeypatch):
     from types import SimpleNamespace
-    from wisper import meeting_summary
+    from wisper.meetings.summary.request._request_json import _request_json
     fake_open, sent = _api(monkeypatch, {"gone/model:free": 404, "big/model:free": '{"summary": "ok"}'})
-    monkeypatch.setattr(meeting_summary, "open_api", fake_open)
+    monkeypatch.setattr("wisper.meetings.summary.request._request_json.open_api", fake_open)
     config = SimpleNamespace(summary_base_url=BASE, summary_model="gone/model:free", summary_timeout=30)
-    assert meeting_summary._request_json(config, "secret", "instructions", "payload") == {"summary": "ok"}
+    assert _request_json(config, "secret", "instructions", "payload") == {"summary": "ok"}
     assert sent == [("gone/model:free", "Bearer secret"), ("big/model:free", "Bearer secret")]
 
 
 def test_minutes_request_still_reports_http_errors(monkeypatch):
     from types import SimpleNamespace
-    from wisper import meeting_summary
+    from wisper.meetings.summary.request._request_json import _request_json
     fake_open, _ = _api(monkeypatch, {"paid/model": 404})
-    monkeypatch.setattr(meeting_summary, "open_api", fake_open)
+    monkeypatch.setattr("wisper.meetings.summary.request._request_json.open_api", fake_open)
     config = SimpleNamespace(summary_base_url=BASE, summary_model="paid/model", summary_timeout=30)
     with pytest.raises(RuntimeError, match="HTTP 404"):
-        meeting_summary._request_json(config, "secret", "instructions", "payload")
+        _request_json(config, "secret", "instructions", "payload")
 
 
 def test_launcher_falls_back_to_a_free_model(monkeypatch):

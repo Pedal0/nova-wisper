@@ -10,7 +10,7 @@ def _listen(self):
         start, end = segment["audio_start"], segment["audio_end"]
         def play():
             import sounddevice as sd
-            from wisper.meeting_worker import read_audio
+            from wisper.meetings.worker.audio.read_audio import read_audio
             samples, rate = read_audio(path, start, end)
             sd.play(samples, rate, blocking=True)
         self._background(play)

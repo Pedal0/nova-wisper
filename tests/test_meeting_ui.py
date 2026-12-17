@@ -223,7 +223,7 @@ def test_settings_has_no_language_choice_for_automatic_speech_or_minutes(root, t
 
 def test_translation_uses_edits_reopens_and_exports_localized_html(root, tmp_path, monkeypatch):
     import json
-    from wisper.meeting_summary import FRENCH_LABELS
+    from wisper.meetings.summary.constants import FRENCH_LABELS
     cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
     manager = MeetingManager(lambda fn: fn(), root, tmp_path, lambda: cfg, lambda active: None)
     folder = create_meeting(manager.directory())
@@ -240,7 +240,7 @@ def test_translation_uses_edits_reopens_and_exports_localized_html(root, tmp_pat
     monkeypatch.setattr("wisper.shared.api_key.load_api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done)))
     monkeypatch.setattr(manager, "_approve_minutes", lambda config, payload, **kwargs: approvals.append((payload, kwargs)) or True)
-    monkeypatch.setattr("wisper.meeting_summary._request_json", lambda *args: {
+    monkeypatch.setattr("wisper.meetings.summary.translation.translate_minutes._request_json", lambda *args: {
         "text": "Context\nEdited text\nAction items\nTask | Owners | Due date\nPrepare report | Alice | Friday",
         "language": "en", "labels": labels})
     manager._start_translation(folder, "English")

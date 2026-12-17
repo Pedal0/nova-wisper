@@ -1,4 +1,4 @@
-from wisper.meeting_worker import meeting_variant
+from wisper.meetings.worker.meeting_variant import meeting_variant
 from wisper.engines.assets.cohere_dir import cohere_dir
 from wisper.engines.assets.constants import COHERE_FILES
 

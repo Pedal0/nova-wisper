@@ -27,8 +27,18 @@ from wisper.meetings.store.read_json import read_json
 from wisper.meetings.store.read_meeting import read_meeting
 from wisper.meetings.store.recover_meeting import recover_meeting
 from wisper.shared.files.write_json import write_json
-from wisper.meeting_summary import generate_minutes, minutes_html, minutes_text, request_parts, validate_minutes
-from wisper.meeting_worker import audio_window, collapse_overlaps, echo_pair, read_audio, run_meeting, speaker_for, trim_context
+from wisper.meetings.summary.minutes.generate_minutes import generate_minutes
+from wisper.meetings.summary.minutes.request_parts import request_parts
+from wisper.meetings.summary.minutes.validate_minutes import validate_minutes
+from wisper.meetings.summary.render.minutes_html import minutes_html
+from wisper.meetings.summary.render.minutes_text import minutes_text
+from wisper.meetings.worker.audio.audio_window import audio_window
+from wisper.meetings.worker.audio.read_audio import read_audio
+from wisper.meetings.worker.run_meeting import run_meeting
+from wisper.meetings.worker.text.trim_context import trim_context
+from wisper.meetings.worker.voices.collapse_overlaps import collapse_overlaps
+from wisper.meetings.worker.voices.echo_pair import echo_pair
+from wisper.meetings.worker.voices.speaker_for import speaker_for
 
 
 def document():
@@ -240,7 +250,9 @@ def test_resuming_keeps_manual_text_and_echo_inclusion(tmp_path, monkeypatch):
     write_json(folder / "meeting.json", data)
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
     monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda *args: pytest.fail("manual text must not be retranscribed"))
-    monkeypatch.setattr("wisper.meeting_worker.audio_window", lambda *args: pytest.fail("manual inclusion must skip echo detection"))
+    monkeypatch.setattr("wisper.meetings.worker.run_meeting.audio_window", lambda *args: pytest.fail("manual inclusion must skip echo detection"))
+    monkeypatch.setattr("wisper.meetings.worker.voices.diarize_chunk.audio_window", lambda *args: pytest.fail("manual inclusion must skip echo detection"))
+    monkeypatch.setattr("wisper.meetings.worker.voices.flag_echoes.audio_window", lambda *args: pytest.fail("manual inclusion must skip echo detection"))
     run_meeting(folder, tmp_path, Config(), threading.Event())
     result = read_json(folder / "meeting.json")
     assert result["state"] == "ready"
@@ -345,7 +357,7 @@ def test_summary_credentials_rollback_and_endpoint_binding(tmp_path, monkeypatch
 
 def test_minutes_validation_consent_cancellation_and_partitioning(monkeypatch):
     payloads = []
-    monkeypatch.setattr("wisper.meeting_summary._request", lambda cfg, key, payload: payloads.append(payload) or minutes())
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", lambda cfg, key, payload: payloads.append(payload) or minutes())
     cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
     cancel = threading.Event()
     with pytest.raises(InterruptedError):
@@ -454,7 +466,8 @@ def test_shutdown_waits_for_recording_start_and_finalizes_it():
 
 def test_http_minutes_and_errors_without_forwarding_redirects(monkeypatch):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from wisper.meeting_summary import FRENCH_LABELS, _request
+    from wisper.meetings.summary.constants import FRENCH_LABELS
+    from wisper.meetings.summary.request._request import _request
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     received = []

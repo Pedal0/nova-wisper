@@ -6,8 +6,12 @@ from types import SimpleNamespace
 import pytest
 
 from wisper.config.config import Config
-from wisper.meeting_summary import (FRENCH_LABELS, _request, minutes_html, minutes_text, translate_minutes,
-                                    validate_minutes)
+from wisper.meetings.summary.constants import FRENCH_LABELS
+from wisper.meetings.summary.minutes.validate_minutes import validate_minutes
+from wisper.meetings.summary.render.minutes_html import minutes_html
+from wisper.meetings.summary.render.minutes_text import minutes_text
+from wisper.meetings.summary.request._request import _request
+from wisper.meetings.summary.translation.translate_minutes import translate_minutes
 
 DATA = {"created_at": "2026-12-16T18:04:00+01:00", "title": "Programme", "speakers": {"a": {"name": "Alice"}},
         "segments": [{"id": "s1", "text": "Le prix est de 6 250 euros.", "speaker": "a", "start": 0, "end": 3}]}

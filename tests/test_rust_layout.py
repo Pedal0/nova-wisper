@@ -4,7 +4,7 @@ from pathlib import Path
 UI_SRC = Path(__file__).resolve().parents[1] / "ui" / "src"
 # Top-level entries of ui/src not split yet; Tasks 15 and 16 empty it.
 RUST_PENDING: set[str] = {
-    "main.rs", "pill.rs", "tray.rs", "notes.rs", "apps.rs", "settings.rs", "meetings.rs", "dialogs.rs",
+    "notes.rs", "apps.rs", "settings.rs", "meetings.rs", "dialogs.rs",
     "settings_sample.json",
 }
 RUST_EXCEPTIONS: dict[str, str] = {
@@ -14,11 +14,16 @@ RUST_EXCEPTIONS: dict[str, str] = {
     "lens/glass.rs": "Compositor trait impl",
     "win_icons/exe_icon_rgba.rs": "one unsafe GDI sequence; cfg(windows)/cfg(not(windows)) pair",
     "win_icons/exe_description.rs": "cfg(windows)/cfg(not(windows)) pair",
+    "dispatcher/handle.rs": "exhaustive match over every In message",
 }
+VIS = r"(pub(\([a-z]+\))? )?"
+FN_HEAD = r"((const|async|unsafe) )*fn\b"
 # `macro_rules!` ends in a non-word character, so it takes no `\b`.
-ITEM = re.compile(r"^(pub(\([a-z]+\))? )?(fn\b|struct\b|enum\b|impl\b|macro_rules!)")
-MOD_LINE = re.compile(r"^((pub(\([a-z]+\))? )?(mod|use) |#|//)")
-FN = re.compile(r"^\s*(pub(\([a-z]+\))? )?fn\b")
+ITEM = re.compile(rf"^{VIS}({FN_HEAD}|struct\b|enum\b|(unsafe )?(impl|trait)\b|type\b|macro_rules!)")
+MOD_LINE = re.compile(rf"^({VIS}(mod|use) |#|//)")
+FN = re.compile(rf"^\s*{VIS}{FN_HEAD}")
+# A `const`/`static` item in column 0; one inside a fn body is indented. `const fn` is an ITEM, not a constant.
+CONST = re.compile(rf"^{VIS}(const|static)\b")
 
 
 def _rel(path: Path) -> str:
@@ -44,3 +49,12 @@ def test_one_item_per_rust_file():
             assert not extra, f"{_rel(path)} must hold only mod/use lines, attributes and comments: {extra}"
         if path.name == "constants.rs":
             assert not [line for line in lines if FN.match(line)], f"{_rel(path)} must hold no fn"
+
+
+def test_rust_constants_live_in_constants_rs():
+    for path in _checked():
+        if path.name == "constants.rs":
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        consts = [line for line in lines if CONST.match(line) and not ITEM.match(line)]
+        assert not consts, f"{_rel(path)} declares {consts}: a folder's const and static items go in constants.rs"

@@ -2,9 +2,13 @@
 
 nova-ui: Nova's visible UI. Nova (Python) starts it and drives it over stdin/stdout.
 
-- `main.rs` — entry point: declares the modules, builds the windows and routes each line Nova sends.
-- `pill.rs` — the dictation pill overlay, its stages and its preview scenes.
-- `tray.rs` — the tray icon and its native menu, rebuilt from each `tray` state.
+- `main.rs` — entry point: declares the modules, builds the windows and feeds each line Nova sends to the dispatcher.
+- `constants.rs` — `FONTS`, the embedded fonts, and `TOOLING_FLAGS`, Rune's headless tooling flags.
+- `glass.rs` — a Nova window: transparent, with the glass compositor.
+- `spec.rs` — a window spec with Nova's fonts and families.
+- `dispatcher/` — routes each message Nova sends to the pill, the tray or a window.
+- `pill/` — the dictation pill overlay, its stages and its preview scenes.
+- `tray/` — the tray icon and its native menu, rebuilt from each `tray` state.
 - `notes.rs` — the Notes window.
 - `apps.rs` — the Applications window.
 - `settings.rs` — the Paramètres window.

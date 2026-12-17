@@ -77,11 +77,11 @@ def test_checkpoint_read_retries_transient_lock_but_propagates_persistent_error(
 def test_rotating_wav_headers_and_crash_recovery(tmp_path):
     folder = create_meeting(tmp_path)
     data = read_json(folder / "meeting.json")
-    track = {"source": "microphone", "rate": 16000, "channels": 4, "chunks": []}
+    track = {"source": "microphone", "rate": 16000, "channels": 1, "chunks": []}
     data["tracks"] = [track]
     save = lambda: write_json(folder / "meeting.json", data)
     writer = TrackWriter(folder, track, save, seconds=1)
-    pcm = np.arange(4 * 40000, dtype=np.int16).tobytes()
+    pcm = np.arange(40000, dtype=np.int16).tobytes()
     writer.append(pcm, .25)
     assert len(track["chunks"]) == 3
     # Last JSON checkpoint still has zero frames; its live WAV header is authoritative.
@@ -109,11 +109,41 @@ def test_clock_gaps_and_context_are_preserved(tmp_path):
     assert np.all(samples[24000:] == -.5)
 
 
-def test_short_excerpt_reads_only_its_native_frames(tmp_path, monkeypatch):
-    track = {"source": "microphone", "rate": 48000, "channels": 4, "chunks": []}
-    writer = TrackWriter(tmp_path, track, lambda: None)
-    writer.append(np.full(10 * 48000 * 4, 16384, dtype="<i2").tobytes(), 0)
+def test_native_blocks_are_stored_mono_16k_without_clicks(tmp_path):
+    folder = create_meeting(tmp_path)
+    data = read_json(folder / "meeting.json")
+    track = {"source": "system", "chunks": []}
+    data["tracks"] = [track]
+    writer = TrackWriter(folder, track, lambda: write_json(folder / "meeting.json", data), seconds=1, rate=96000, channels=8)
+    tone = np.rint(.8 * 32767 * np.sin(2 * np.pi * 440 * np.arange(240000) / 96000))
+    native = np.zeros((tone.size, 8), dtype="<i2")
+    native[:, :2] = tone[:, None]  # Stereo played through a 7.1 loopback.
+    for i in range(0, tone.size, 2048):
+        writer.append(native[i:i + 2048].tobytes(), i / 96000)
+    # Crash: the live WAV headers hold everything but the ~1 ms the resampler still holds back.
+    assert 40000 - 32 <= sum(c["frames"] for c in recover_meeting(folder)["tracks"][0]["chunks"]) < 40000
+    writer.append(native[:9600].tobytes(), 4)  # A clock gap flushes that tail before it.
     writer.close()
+    assert (track["rate"], track["channels"]) == (16000, 1)
+    assert [c["frames"] for c in track["chunks"]] == [16000, 16000, 8000, 1600]
+    assert [c["start"] for c in track["chunks"]] == pytest.approx([0, 1, 2, 4], abs=1e-9)
+    audio = []
+    for chunk in track["chunks"][:3]:
+        with wave.open(str(folder / chunk["file"]), "rb") as wav:
+            assert (wav.getframerate(), wav.getnchannels(), wav.getnframes()) == (16000, 1, chunk["frames"])
+            audio.append(np.frombuffer(wav.readframes(chunk["frames"]), dtype="<i2") / 32768)
+    audio = np.concatenate(audio)
+    expected = .2 * np.sin(2 * np.pi * 440 * np.arange(audio.size) / 16000)  # The average of 8 channels.
+    assert np.abs(audio - expected)[32:-32].max() < 1e-3  # Continuous across blocks and files.
+
+
+def test_short_excerpt_reads_only_its_native_frames(tmp_path, monkeypatch):
+    # Meetings recorded before mono 16 kHz capture kept the device's own format.
+    with wave.open(str(tmp_path / "microphone-00000.wav"), "wb") as wav:
+        wav.setparams((4, 2, 48000, 0, "NONE", "not compressed"))
+        wav.writeframes(np.full(10 * 48000 * 4, 16384, dtype="<i2").tobytes())
+    track = {"source": "microphone", "rate": 48000, "channels": 4, "chunks": [
+        {"file": "microphone-00000.wav", "start": 0, "frames": 480000, "duration": 10, "closed": True}]}
     counts = []
     original = wave.Wave_read.readframes
     def readframes(wav, count):
@@ -407,7 +437,9 @@ def test_capture_native_channels_silent_loopback_and_idempotent_stop(tmp_path, m
     assert (folder / "capture.json").read_bytes() == before
     assert [args["channels"] for args in opened] == [4, 2]
     data = read_meeting(folder / "meeting.json")
-    assert data["state"] == "recorded" and data["tracks"][0]["chunks"][0]["frames"] == 1000
+    # 1000 frames at 48 kHz, stored mono 16 kHz.
+    assert all((t["rate"], t["channels"]) == (16000, 1) for t in data["tracks"])
+    assert data["state"] == "recorded" and data["tracks"][0]["chunks"][0]["frames"] == 333
     assert not data["tracks"][1]["chunks"] and data["warnings"]
 
 

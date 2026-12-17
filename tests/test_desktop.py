@@ -83,13 +83,14 @@ def test_failed_note_save_keeps_old_file_and_unsaved_text(tmp_path, monkeypatch,
 
 
 def test_failed_launcher_removal_keeps_registration(tmp_path, monkeypatch):
-    from wisper import launcher
+    import tkinter.messagebox
+    from wisper.launcher.app_launcher.app_launcher import AppLauncher
     path = tmp_path / "launcher.json"
     data = {"apps": [{"name": "Editor", "path": "editor.exe"}], "llm": {}}
     path.write_text(json.dumps(data), encoding="utf-8")
     errors = []
-    manager = launcher.AppLauncher(lambda fn: fn(), None, path)
-    monkeypatch.setattr(launcher.messagebox, "showerror", lambda *args, **kwargs: errors.append(args))
+    manager = AppLauncher(lambda fn: fn(), None, path)
+    monkeypatch.setattr(tkinter.messagebox, "showerror", lambda *args, **kwargs: errors.append(args))
     def disk_full(*args):
         raise OSError("disk full")
     monkeypatch.setattr(Path, "replace", disk_full)

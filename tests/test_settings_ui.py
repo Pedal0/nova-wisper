@@ -126,7 +126,7 @@ def test_assistant_key_never_goes_to_a_remote_server_in_clear(tmp_path, monkeypa
 
 
 def test_the_assistant_refuses_to_send_its_key_to_a_remote_http_server():
-    from wisper.launcher import _call_llm
+    from wisper.launcher._call_llm import _call_llm
     with pytest.raises(ValueError, match="HTTPS"):
         _call_llm("nova ouvre Spotify", ["Spotify"], {"base_url": "http://example.com/v1", "api_key": "k", "model": "m"})
 

@@ -1,5 +1,5 @@
 """
-Unit tests for _extract_commands() in wisper.launcher.
+Unit tests for _extract_commands() in wisper.launcher._extract_commands.
 
 All tests are offline.
 Run with:  uv run pytest tests/test_extract_commands.py -v
@@ -10,7 +10,8 @@ import io
 import json
 from types import SimpleNamespace
 
-from wisper.launcher import _call_llm, _extract_commands
+from wisper.launcher._call_llm import _call_llm
+from wisper.launcher._extract_commands import _extract_commands
 
 DISCORD_OPEN  = {"app_name": "Discord", "action": "open"}
 DISCORD_CLOSE = {"app_name": "Discord", "action": "close"}

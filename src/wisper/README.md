@@ -6,7 +6,7 @@ The Nova push-to-talk dictation app: hotkey, microphone, local transcription, te
 - `config/` — the `Config` dataclass and reading or writing `config.yaml`.
 - `dictation/` — push-to-talk dictation: hotkey, microphone, state machine and text injection.
 - `engines/` — the speech engines (Parakeet, Cohere), their model files and the child process that hosts them.
-- `launcher.py` — voice-command extraction and application launching.
+- `launcher/` — voice-command extraction, the LLM call and the application launcher.
 - `meeting_capture.py` — two WASAPI input streams written to disk.
 - `meeting_import.py` — local transcript and audio/video imports.
 - `meeting_models.py` — pinned ONNX assets for the meeting speaker pipeline.

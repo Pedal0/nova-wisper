@@ -19,7 +19,7 @@ from wisper.config.load_config import load_config
 from wisper.config.save_settings import save_settings
 from wisper.dictation.hotkey.hotkey_listener import HotkeyListener
 from wisper.dictation.text_injector import TextInjector
-from wisper.launcher import AppLauncher
+from wisper.launcher.app_launcher.app_launcher import AppLauncher
 from wisper.shared.setup_logging import setup_logging
 from wisper.engines.assets.constants import COHERE_MODELS
 from wisper.engines.assets.validate_model import validate_model

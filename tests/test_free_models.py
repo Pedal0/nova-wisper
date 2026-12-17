@@ -169,11 +169,12 @@ def test_minutes_request_still_reports_http_errors(monkeypatch):
 
 
 def test_launcher_falls_back_to_a_free_model(monkeypatch):
-    from wisper import launcher
+    from wisper.launcher import _call_llm as call_llm_module
+    from wisper.launcher._call_llm import _call_llm
     fake_open, sent = _api(monkeypatch, {"gone/model:free": 429,
                                          "big/model:free": '[{"app_name": "Discord", "action": "open"}]'})
-    monkeypatch.setattr(launcher, "open_api", fake_open)
-    commands = launcher._call_llm("Nova ouvre Discord", ["Discord"],
-                                  {"base_url": BASE, "api_key": "k", "model": "gone/model:free"})
+    monkeypatch.setattr(call_llm_module, "open_api", fake_open)
+    commands = _call_llm("Nova ouvre Discord", ["Discord"],
+                         {"base_url": BASE, "api_key": "k", "model": "gone/model:free"})
     assert commands == [{"app_name": "Discord", "action": "open"}]
     assert [model for model, _ in sent] == ["gone/model:free", "big/model:free"]

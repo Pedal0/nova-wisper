@@ -8,7 +8,7 @@ import numpy as np
 import psutil
 import soundfile as sf
 
-from wisper.config import Config
+from wisper.config.config import Config
 from wisper.transcriber import create_transcriber
 
 

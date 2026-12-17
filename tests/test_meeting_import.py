@@ -6,7 +6,7 @@ import zipfile
 import numpy as np
 import pytest
 
-from wisper.config import Config
+from wisper.config.config import Config
 from wisper.meeting_import import import_meeting
 from wisper.meeting_store import read_meeting
 from wisper.meeting_summary import generate_minutes, minutes_text, transcript_text

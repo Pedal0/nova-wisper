@@ -7,7 +7,9 @@ import pytest
 pytest.importorskip("winreg")
 from wisper import app, meetings, settings, tray
 from wisper.shared import acquire_instance as instance
-from wisper.config import Config, load_config, save_config
+from wisper.config.config import Config
+from wisper.config.load_config import load_config
+from wisper.config.save_config import save_config
 
 
 @pytest.mark.parametrize("mode", ["listening", "paused", "disabled", "meeting"])

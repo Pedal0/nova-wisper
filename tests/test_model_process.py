@@ -5,7 +5,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from wisper.config import Config
+from wisper.config.config import Config
 from wisper.model_process import ModelProcess
 
 

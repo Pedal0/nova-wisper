@@ -1,6 +1,8 @@
 import textwrap
 import pytest
-from wisper.config import Config, load_config, save_settings
+from wisper.config.config import Config
+from wisper.config.load_config import load_config
+from wisper.config.save_settings import save_settings
 
 
 def test_load_config_reads_values(tmp_path):

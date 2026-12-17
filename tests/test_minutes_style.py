@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from wisper.config import Config
+from wisper.config.config import Config
 from wisper.meeting_summary import (FRENCH_LABELS, _request, minutes_html, minutes_text, translate_minutes,
                                     validate_minutes)
 

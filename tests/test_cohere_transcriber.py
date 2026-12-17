@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from wisper.cohere_transcriber import CohereTranscriber
-from wisper.config import Config
+from wisper.config.config import Config
 from wisper.model_assets import COHERE_FILES, PARAKEET_FILES, validate_model
 from wisper.transcriber import create_transcriber
 

@@ -313,7 +313,7 @@ nova/
 │   ├── launcher.py      # app launcher/closer via LLM + settings UI
 │   ├── overlay/         # tkinter dictation HUD (tkinter build, without nova-ui.exe)
 │   ├── tray.py          # system tray icon
-│   ├── config.py        # configuration dataclass
+│   ├── config/          # configuration dataclass and YAML load/save
 │   └── logging_setup.py
 ├── scripts/
 │   ├── build.py         # build script (PyInstaller + asset assembly)

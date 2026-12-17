@@ -14,7 +14,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from wisper.audio_capture import AudioCapture
-from wisper.config import Config, load_config, save_settings
+from wisper.config.config import Config
+from wisper.config.load_config import load_config
+from wisper.config.save_settings import save_settings
 from wisper.hotkey import HotkeyListener
 from wisper.injector import TextInjector
 from wisper.launcher import AppLauncher

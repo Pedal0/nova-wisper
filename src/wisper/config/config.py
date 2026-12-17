@@ -3,10 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import math
-import os
-import re
-
-import yaml
 
 from wisper.model_assets import COHERE_MODELS, PARAKEET_DIR, cohere_dir
 from wisper.shared.http.check_api_url import check_api_url
@@ -85,48 +81,3 @@ class Config:
         if self.backend == "parakeet":
             return root / self.model_dir
         return root / (self.cohere_model_dir or cohere_dir(self.cohere_model))
-
-
-def load_config(path: str | Path) -> Config:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    if data is None:
-        data = {}
-    if not isinstance(data, dict):
-        raise ValueError("config.yaml must contain a mapping of settings")
-    known = set(Config.__dataclass_fields__)
-    filtered = {k: v for k, v in data.items() if k in known}
-    # Configs written before the backend setting existed always dictated with Parakeet.
-    if "model_dir" in filtered and "backend" not in filtered:
-        filtered["backend"] = "parakeet"
-    # Migrate previously forced languages: normal dictation/meetings now detect speech automatically.
-    filtered.pop("language", None)
-    filtered.pop("meeting_language", None)
-    return Config(**filtered)
-
-
-def save_settings(path: str | Path, **values: str) -> None:
-    """Rewrite only these top-level keys, keeping the user's comments and layout."""
-    path = Path(path)
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    for key, value in values.items():
-        line = f'{key}: "{value}"'
-        text, found = re.subn(rf'^{key}:[^\S\n]*("[^"\n]*"|\'[^\'\n]*\'|[^\s#]*)', lambda _: line, text, count=1, flags=re.M)
-        if not found:
-            text += ("\n" if text and not text.endswith("\n") else "") + line + "\n"
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)  # atomic: a crash never leaves a half-written config
-
-
-def save_config(path: Path, config: Config) -> None:
-    from dataclasses import asdict
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
-    if not isinstance(data, dict):
-        data = {}
-    data.update(asdict(config))
-    temporary = path.with_suffix(".yaml.tmp")
-    with temporary.open("w", encoding="utf-8") as stream:
-        yaml.safe_dump(data, stream, sort_keys=False, allow_unicode=True)
-        stream.flush()
-        os.fsync(stream.fileno())
-    temporary.replace(path)

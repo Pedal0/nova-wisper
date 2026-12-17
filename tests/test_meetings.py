@@ -8,7 +8,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from wisper.config import Config, load_config, save_config
+from wisper.config.config import Config
+from wisper.config.load_config import load_config
+from wisper.config.save_config import save_config
 from wisper.shared.html_clipboard.cf_html import cf_html
 from wisper.meeting_capture import MeetingRecorder, TrackWriter
 from wisper.meeting_models import EMBEDDING_MODEL
@@ -318,7 +320,7 @@ def test_summary_credentials_rollback_and_endpoint_binding(tmp_path, monkeypatch
     def locked(*args):
         raise PermissionError("config locked")
     with monkeypatch.context() as context:
-        context.setattr("wisper.config.save_config", locked)
+        context.setattr("wisper.config.save_config.save_config", locked)
         with pytest.raises(PermissionError):
             save_summary_settings(path, new, "key-b")
     assert load_config(path) == old

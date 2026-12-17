@@ -5,7 +5,7 @@ from pathlib import Path
 import wisper
 
 SRC = Path(wisper.__file__).parent
-MIGRATED: list[str] = ["free_models.py", "api_key.py", "logging_setup.py", "instance.py", "html_clipboard.py"]
+MIGRATED: list[str] = ["free_models.py", "api_key.py", "logging_setup.py", "instance.py", "html_clipboard.py", "config.py"]
 PENDING: set[str] = {"overlay"}
 EXCEPTIONS: dict[str, str] = {
     "__init__.py": "keeps __version__ (out of scope)",

@@ -4,7 +4,8 @@ import pytest
 
 pytest.importorskip("winreg")  # saving checks the hotkey with keyboard and the key with DPAPI
 import wisper.settings as settings_module
-from wisper.config import Config, load_config
+from wisper.config.config import Config
+from wisper.config.load_config import load_config
 from wisper.settings import SettingsWindow
 
 
@@ -38,7 +39,7 @@ def test_save_converts_types_and_applies(tmp_path, monkeypatch):
     keys = []
     monkeypatch.setattr(settings_module, "load_api_key", lambda base_url=None: "old-key")
     monkeypatch.setattr(settings_module, "save_summary_settings",
-                        lambda path, cfg, key: (keys.append(key), __import__("wisper.config").config.save_config(path, cfg)))
+                        lambda path, cfg, key: (keys.append(key), __import__("wisper.config.save_config", fromlist=["save_config"]).save_config(path, cfg)))
     published, applied = [], []
     win = window(tmp_path, published, applied)
     win.save({"num_threads": "8", "live_preview": False, "backend": "cohere"})

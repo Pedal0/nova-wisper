@@ -5,7 +5,7 @@ The Nova push-to-talk dictation app: hotkey, microphone, local transcription, te
 - `app.py` — entry point: wires config, model, hotkey, tray and meetings together.
 - `audio_capture.py` — 16 kHz mono microphone capture.
 - `cohere_transcriber.py` — Cohere Transcribe model loading and transcription.
-- `config.py` — the `Config` dataclass, YAML load/save.
+- `config/` — the `Config` dataclass and reading or writing `config.yaml`.
 - `hotkey.py` — global push-to-talk hotkey listener.
 - `injector.py` — types unicode text at the cursor.
 - `launcher.py` — voice-command extraction and application launching.

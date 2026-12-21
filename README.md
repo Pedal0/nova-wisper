@@ -296,27 +296,12 @@ or initial minutes. Only an explicitly requested translation asks for a target l
 
 ## Project Structure
 
-See the [SVG architecture map](docs/architecture.svg) and the [audit and before/after measurements](docs/audit-2026-12-08.md).
+Code is split into one definition per file, with a `README.md` in every folder.
 
-```
-nova/
-├── src/wisper/
-│   ├── app.py           # entry point
-│   ├── dictation/       # hotkey, microphone, state machine IDLE → CAPTURE → INJECT, text injection
-│   ├── engines/         # Parakeet and Cohere transcribers, model assets, child process
-│   ├── notes.py         # voice note capture + notepad UI
-│   ├── launcher.py      # app launcher/closer via LLM + settings UI
-│   ├── overlay/         # tkinter dictation HUD (tkinter build, without nova-ui.exe)
-│   ├── tray.py          # system tray icon
-│   ├── config/          # configuration dataclass and YAML load/save
-│   └── logging_setup.py
-├── scripts/
-│   ├── build.py         # build script (PyInstaller + asset assembly)
-│   └── download_model.py
-├── tests/               # unit tests (pytest)
-├── Nova.spec            # PyInstaller spec
-└── config.yaml
-```
+- [`AGENTS.md`](AGENTS.md): layout rules, how to add code, tests and builds.
+- [`src/wisper/README.md`](src/wisper/README.md): the Python app.
+- [`ui/src/README.md`](ui/src/README.md): the Rust UI (`nova-ui`).
+- [SVG architecture map](docs/architecture.svg) and [audit and before/after measurements](docs/audit-2026-12-08.md).
 
 ---
 

@@ -50,7 +50,7 @@
   <!-- Processus principal -->
   <rect x="48" y="336" width="742" height="572" rx="12" class="panel"/>
   <text x="72" y="373" class="section">Processus principal — Nova.exe</text>
-  <text x="72" y="402" class="code">app · config · instance · logging_setup · Tk + threads I/O</text>
+  <text x="72" y="402" class="code">startup · config · shared · Tk + threads I/O</text>
   <rect x="72" y="426" width="694" height="92" rx="8" class="local"/>
   <text x="92" y="457" class="heading">Coordination et cycle de vie</text>
   <text x="92" y="485" class="body">Instance unique · pause/reprise · arrêt et libération des workers</text>
@@ -60,36 +60,36 @@
   <text x="92" y="571" class="heading">Dictée interactive</text>
   <text x="92" y="600" class="body">Raccourci → capture → aperçu</text>
   <text x="92" y="626" class="body">Audio traité libéré par offsets</text>
-  <text x="92" y="652" class="code">hotkey · audio_capture</text>
-  <text x="92" y="674" class="code">orchestrator · model_process</text>
+  <text x="92" y="652" class="code">dictation/hotkey · audio_capture</text>
+  <text x="92" y="674" class="code">orchestrator · engines/model_process</text>
 
   <rect x="424" y="540" width="342" height="146" rx="8" class="panel"/>
   <text x="444" y="571" class="heading">Gestion des réunions</text>
   <text x="444" y="600" class="body">Deux pistes · files bornées</text>
   <text x="444" y="626" class="body">Rotation WAV toutes les 10 s</text>
-  <text x="444" y="652" class="code">meetings · meeting_capture</text>
-  <text x="444" y="674" class="code">meeting_store</text>
+  <text x="444" y="652" class="code">meetings/manager · capture</text>
+  <text x="444" y="674" class="code">meetings/store</text>
 
   <rect x="72" y="708" width="330" height="172" rx="8" class="panel"/>
   <text x="92" y="739" class="heading">Interface et actions</text>
   <text x="92" y="768" class="body">Tray · overlay · paramètres</text>
   <text x="92" y="794" class="body">Injection texte · Notes</text>
   <text x="92" y="820" class="body">App Launcher : commandes vocales</text>
-  <text x="92" y="848" class="code">tray · overlay · settings</text>
-  <text x="92" y="870" class="code">injector · notes · launcher</text>
+  <text x="92" y="848" class="code">ui/ · settings/</text>
+  <text x="92" y="870" class="code">text_injector · notes/ · launcher/</text>
 
   <rect x="424" y="708" width="342" height="172" rx="8" class="panel"/>
   <text x="444" y="739" class="heading">Relecture et compte rendu</text>
   <text x="444" y="768" class="body">Locuteurs · corrections · profils</text>
   <text x="444" y="794" class="body">Consentement → requête texte</text>
   <text x="444" y="820" class="body">CR par tranches de 2 min → HTML</text>
-  <text x="444" y="848" class="code">meeting_summary · html_clipboard</text>
-  <text x="444" y="870" class="code">secrets · windows_ui</text>
+  <text x="444" y="848" class="code">meetings/summary · html_clipboard</text>
+  <text x="444" y="870" class="code">shared/api_key · ui/tk/windows_ui</text>
 
   <!-- Inférence en processus jetables -->
   <rect x="904" y="336" width="648" height="228" rx="12" class="worker"/>
   <text x="930" y="373" class="section">Processus enfant — dictée</text>
-  <text x="930" y="403" class="code">model_process.py → create_transcriber(config)</text>
+  <text x="930" y="403" class="code">engines/model_process → create_transcriber(config)</text>
   <text x="930" y="438" class="body">Nano · Torch / Transformers · CPU FP32</text>
   <text x="930" y="469" class="body">Repli Parakeet INT8 · sherpa-onnx / ONNX Runtime</text>
   <text x="930" y="505" class="small">Chargement à la demande ; un seul décodage à la fois.</text>
@@ -101,7 +101,7 @@
 
   <rect x="904" y="598" width="648" height="310" rx="12" class="worker"/>
   <text x="930" y="635" class="section">Processus enfant — traitement de réunion</text>
-  <text x="930" y="665" class="code">meeting_worker.py · actif pendant la capture</text>
+  <text x="930" y="665" class="code">meetings/worker · actif pendant la capture</text>
   <text x="930" y="701" class="body">1. WAV → plages audio utiles → mono 16 kHz</text>
   <text x="930" y="735" class="body">2. Diarisation pyannote INT8 → tours de parole</text>
   <text x="930" y="769" class="body">3. Embeddings ERes2Net → rapprochement des voix</text>

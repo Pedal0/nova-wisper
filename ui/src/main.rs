@@ -2,7 +2,6 @@
 
 mod apps;
 mod constants;
-mod dialogs;
 mod dispatcher;
 mod glass;
 mod lens;

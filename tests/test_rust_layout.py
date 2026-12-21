@@ -3,10 +3,7 @@ from pathlib import Path
 
 UI_SRC = Path(__file__).resolve().parents[1] / "ui" / "src"
 # Top-level entries of ui/src not split yet; Tasks 15 and 16 empty it.
-RUST_PENDING: set[str] = {
-    "notes.rs", "apps.rs", "settings.rs", "meetings.rs", "dialogs.rs",
-    "settings_sample.json",
-}
+RUST_PENDING: set[str] = set()
 RUST_EXCEPTIONS: dict[str, str] = {
     "protocol/in_msg.rs": "exhaustive enum",
     "protocol/out_msg.rs": "exhaustive enum",

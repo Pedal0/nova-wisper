@@ -5,3 +5,6 @@ SAME_VOICE = .65
 # that voice would then tie between its copies and spawn yet another one.
 NEW_VOICE = .5
 TIE_MARGIN = .05
+_SENTENCE_END = (".", "?", "!", "…")
+WINDOW = 25.0  # longest passage decoded at once
+PAUSE = 2.0  # silence that closes a passage: its last sentence is then complete

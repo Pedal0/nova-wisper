@@ -25,5 +25,5 @@ def _write_loop(self):
         for writer in self._writers.values():
             try:
                 writer.close()
-            except OSError:
+            except Exception:  # Disk or resampler (PyAV errors are not OSError): close the other track too.
                 self.error = "Impossible de finaliser le disque. Les fichiers audio sont récupérables."

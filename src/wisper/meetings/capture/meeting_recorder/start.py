@@ -32,10 +32,11 @@ def start(self) -> None:
         self.started = time.perf_counter()
         for source, device in (("microphone", mic), ("system", loop)):
             rate, channels = int(device["defaultSampleRate"]), int(device["maxInputChannels"])
-            track = {"source": source, "device": device["name"], "rate": rate, "channels": channels, "chunks": []}
+            track = {"source": source, "device": device["name"], "chunks": []}
             if self.folder:
                 self._data["tracks"].append(track)
-                self._writers[source] = TrackWriter(self.folder, track, self._save)
+                # Converted on the writer thread: the audio callback only queues the native PCM.
+                self._writers[source] = TrackWriter(self.folder, track, self._save, rate=rate, channels=channels)
             def callback(pcm, count, info, status, source=source, rate=rate):
                 if self._stop.is_set():
                     return None, pa.paComplete

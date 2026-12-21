@@ -34,7 +34,7 @@ See [Cohere setup, CPU settings and measurements](docs/cohere.md). The transcrip
 - **Offline dictation** audio is transcribed locally
 - **Voice notes** capture ideas hands-free with `nova note <text>`
 - **App launcher** open or close any app by voice via `nova open/close <app>`; "Nova" misheard as "Noval", "Novah" or "No va" still counts
-- **Meetings** microphone and PC audio recorded separately and transcribed locally while you talk, with speakers identified; a sentence cut by a 10-second batch boundary is transcribed whole
+- **Meetings** microphone and PC audio recorded separately and transcribed locally while you talk, with speakers identified; each track is transcribed continuously and cut only at sentence ends, like dictation
 - **System tray** toggle listening on/off, switch models, open Notes, Applications, Paramètres and meetings, or quit
 
 ---

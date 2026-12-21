@@ -1,9 +1,7 @@
 from types import SimpleNamespace
-import uuid
 
 import numpy as np
 
-from wisper.meetings.speaker_models.constants import EMBEDDING_MODEL
 from wisper.meetings.voices.normalized import normalized
 from wisper.meetings.worker.audio.audio_window import audio_window
 from wisper.meetings.worker.voices.collapse_overlaps import collapse_overlaps
@@ -11,15 +9,17 @@ from wisper.meetings.worker.voices.speaker_for import speaker_for
 
 
 def diarize_chunk(folder, data, chunk, track, diarizer, extractor, profiles):
-    origin = max(0, chunk["start"] - .6)
+    # The file alone: a passage is decoded across files, so turns need no context around them, and a 10 s file
+    # fills one diarization window exactly (any audio past it would cost a whole second window).
+    origin = chunk["start"]
     finish = chunk["start"] + chunk["duration"]
-    samples = audio_window(folder, track, origin, finish + .3)
+    samples = audio_window(folder, track, origin, finish)
     turns = []
     if samples.size >= 8000 and np.max(np.abs(samples), initial=0) >= .0001:
         try:
             if diarizer is None:
                 raise RuntimeError("Voix indisponibles")
-            # Sherpa 1.13.2 can crash on an incomplete 10 s window following silence.
+            # Sherpa 1.13.2 can crash on an incomplete 10 s window following silence: a shorter last file is padded.
             padded = np.pad(samples, (0, (-samples.size) % 160000))
             turns = diarizer.process(padded).sort_by_start_time()
         except Exception:
@@ -47,17 +47,8 @@ def diarize_chunk(folder, data, chunk, track, diarizer, extractor, profiles):
         start, end = max(chunk["start"], origin + turn.start), min(finish, origin + turn.end)
         if end <= start:
             continue
-        embedding = vectors.get((turn.start, turn.end)) if not turn.overlap else None
-        speaker = assigned.get((turn.start, turn.end), "unknown") if not turn.overlap else "unknown"
-        if speaker == "unknown":
-            data["speakers"].setdefault(speaker, {"name": "Voix à identifier", "embeddings": [], "model": EMBEDDING_MODEL})
-        # ASR windows never span a detected speaker change.
-        for offset in np.arange(start, end, 25):
-            segment_end = min(end, float(offset) + 25)
-            data["segments"].append({"id": uuid.uuid4().hex, "file": chunk["file"], "source": track["source"],
-                "start": float(offset), "end": segment_end,
-                "audio_start": float(offset) - chunk["start"], "audio_end": segment_end - chunk["start"],
-                "asr_start": max(origin + turn.start, float(offset) - .6),
-                "speaker": speaker, "embedding": embedding,
-                "overlap": turn.overlap, "text": "", "done": False})
+        # Mixed speech keeps no voice: a sentence in it is attributed to no one.
+        data.setdefault("turns", []).append({"source": track["source"], "start": start, "end": end,
+            "speaker": "unknown" if turn.overlap else assigned.get((turn.start, turn.end), "unknown"),
+            "embedding": None if turn.overlap else vectors.get((turn.start, turn.end)), "overlap": turn.overlap})
     data.setdefault("diarized_chunks", []).append(chunk["file"])

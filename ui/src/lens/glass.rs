@@ -1,12 +1,15 @@
 use rune::compose::{Compositor, Frame};
 use rune::render::{EffectPhase, EffectSite, KIND_EFFECT};
-use rune_fx::{Fx, FxFrame, FxLayer, FxOptions, FxRenderer, FxSlot, Shape};
+use rune_fx::{FxFrame, FxLayer, FxOptions, FxRenderer, FxSlot, Shape};
 
 use super::cache::Cache;
-use super::constants::LENS;
-use super::params::params;
+use super::constants::{BUBBLE, DROP, GLASS};
+use super::drop_shape::drop_shape;
+use super::layer::layer;
 
-/// The windows' compositor: Rune draws the window as usual and every lens slot gets its rune-fx pass.
+/// The windows' compositor: Rune draws the window as usual and every effect slot (wallpaper, glass pane, tab
+/// bubble) gets its rune-fx pass. The tab drop is a circle merged into the bubble nearest to it: sliding from
+/// tab to tab it stretches out of one bubble and into the next.
 #[derive(Default)]
 pub struct Glass {
     fx: Option<Cache>,
@@ -23,15 +26,23 @@ impl<S: 'static> Compositor<S> for Glass {
         let mut at: Vec<u32> = Vec::new();
         let mut layers: Vec<FxLayer> = Vec::new();
         let mut placements: Vec<FxSlot> = Vec::new();
-        for (n, i) in f.rt.instances.iter().enumerate() {
-            if i.params[1] != KIND_EFFECT || f.rt.marks.get(n).copied().unwrap_or(0) & 0xff != LENS {
-                continue;
-            }
+        let kind_of = |n: usize| f.rt.marks.get(n).copied().unwrap_or(0) & 0xff;
+        let effects = || f.rt.instances.iter().enumerate().filter(|(_, i)| i.params[1] == KIND_EFFECT);
+        let bubbles: Vec<(f32, [f32; 4])> =
+            effects().filter(|(n, _)| kind_of(*n) == BUBBLE).map(|(_, i)| (i.uv[0], i.rect.map(|v| v / i.params[3]))).collect();
+        let drop = effects().find(|(n, _)| kind_of(*n) == BUBBLE).and_then(|(_, i)| drop_shape(&bubbles, i.uv[1]));
+        for (n, i) in effects() {
+            let (kind, data) = match (kind_of(n), drop) {
+                (BUBBLE, Some((tab, [x, y, r]))) if i.uv[0] as usize == tab => (DROP, [x, y, r, i.uv[3]]),
+                (BUBBLE, _) => (GLASS, [0.0, 0.0, 0.0, i.uv[3]]),
+                (kind, _) => (kind, i.uv),
+            };
             let k = i.params[3];
             let [x, y, w, h] = i.rect.map(|v| v / k);
             let r = i.radii.iter().fold(0.0f32, |a, v| a.max(v.abs())) / k;
+            let Some(l) = layer(kind, data, Shape::rounded(x, y, w, h, r), t) else { continue };
             at.push(n as u32);
-            layers.push(Fx::lens(params()).on(Shape::rounded(x, y, w, h, r)).at(t));
+            layers.push(l);
             placements.push(FxSlot::default().scale(k).clip(i.clip, i.fade));
         }
         let device_key = f.device_key();

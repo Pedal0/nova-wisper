@@ -13,4 +13,6 @@ pub struct Meetings {
     pub(super) summary_for: Option<String>,
     /// What is typed or chosen in the open dialog.
     pub draft: super::dialogs::Draft,
+    /// The tab bar's glass drop, sliding to `state.tab`.
+    pub drop: crate::lens::TabDrop,
 }

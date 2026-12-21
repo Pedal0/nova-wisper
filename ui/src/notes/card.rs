@@ -1,4 +1,4 @@
-use rune::{El, col, row, spacer, text, text_input};
+use rune::{El, row, spacer, text, text_input};
 
 use crate::protocol::{Note, Out, emit};
 use crate::theme;
@@ -7,7 +7,7 @@ use crate::widgets::{button, icon_button};
 
 use super::notes::Notes;
 
-pub(super) fn card(s: &Notes, note: &Note) -> El {
+pub(super) fn card(s: &Notes, note: &Note, acrylic: bool) -> El {
     let id = note.id.clone();
     if s.editing.as_deref() == Some(note.id.as_str()) {
         let actions = row().gap(8.0).justify_end()
@@ -17,7 +17,7 @@ pub(super) fn card(s: &Notes, note: &Note) -> El {
                     emit(&out);
                 }
             }));
-        return col().w_full().padding(10.0).gap(8.0).radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom())
+        return theme::card(acrylic).w_full().padding(10.0).gap(8.0)
             .child(text_input(&s.edit, theme::body()).on_edit(|s: &mut Notes| &mut s.edit)
                 .min_h(64.0).padding(8.0).radius(theme::R_CONTROL).fill(theme::ground()).color(theme::ink()))
             .child(actions);
@@ -33,8 +33,8 @@ pub(super) fn card(s: &Notes, note: &Note) -> El {
             .child(icon_button(&PENCIL, "Modifier", false, move |s: &mut Notes, _| s.begin_edit(&edit_id)))
             .child(icon_button(&TRASH, "Supprimer", true, move |_: &mut Notes, _| emit(&Out::NoteDelete { id: delete_id.clone() })));
     }
-    col().key(format!("note-{id}")).w_full().px(12.0).pt(8.0).pb(10.0).gap(2.0)
-        .radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom()).hover_fill(theme::panel_hover())
+    theme::card(acrylic).key(format!("note-{id}")).w_full().px(12.0).pt(8.0).pb(10.0).gap(2.0)
+        .hover_fill(theme::panel_hover())
         .on_hover_change(move |s: &mut Notes, on, _| {
             if on {
                 s.hovered = Some(id.clone());

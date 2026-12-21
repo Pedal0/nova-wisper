@@ -2,8 +2,9 @@
 
 The Paramètres window: Python sends its tabs and fields (src/wisper/settings/constants.py stays the one list of them), this window edits drafts and sends them all back; Python converts, validates and answers with a status.
 
-- `mod.rs` — declares the files below and re-exports `Settings`, `view` and `PREVIEW_SCENES`.
-- `settings.rs` — struct `Settings`, the window's state: sections, tab, drafts, API keys, startup and status.
+- `mod.rs` — declares the files below and re-exports `Settings`, `view`, `poll` and `PREVIEW_SCENES`.
+- `settings.rs` — struct `Settings`, the window's state: sections, tab, drafts, API keys, startup, status and the tab drop.
+- `poll.rs` — the window's poll: slides the tab drop to the selected tab.
 - `draft.rs` — enum `Draft`: a field's value as edited (switch, choice or text).
 - `set_state.rs` — takes Nova's state; a save's outcome keeps the drafts as typed.
 - `toggle.rs` — flips a switch draft.

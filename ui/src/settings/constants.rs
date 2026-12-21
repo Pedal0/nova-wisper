@@ -11,6 +11,12 @@ pub const PREVIEW_SCENES: &[(&str, fn(&mut Settings))] = &[
         *s = sample();
         s.tab = 1;
     }),
+    // The tab drop on its way from Dictée to Réunions, stretched between the two bubbles.
+    ("settings-drop", |s| {
+        *s = sample();
+        s.tab = 2;
+        s.drop.at = Some(1.45);
+    }),
     ("settings-compte-rendu", |s| {
         *s = sample();
         s.tab = 4;

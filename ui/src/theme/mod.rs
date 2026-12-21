@@ -4,6 +4,7 @@
 
 mod body;
 mod button;
+mod card;
 mod colors;
 mod constants;
 mod glass_window;
@@ -19,9 +20,10 @@ mod title;
 
 pub use body::body;
 pub use button::button;
-// The 33 colour functions the colors! macro defines.
+pub use card::card;
+// The 34 colour functions the colors! macro defines.
 pub use colors::*;
-pub use constants::{FAMILIES, GLIDE, R_CARD, R_CONTROL, R_WINDOW};
+pub use constants::{FAMILIES, R_CARD, R_CONTROL, R_WINDOW};
 pub use glass_window::glass_window;
 pub use indicator::indicator;
 pub use meta::meta;

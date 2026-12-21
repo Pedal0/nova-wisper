@@ -7,7 +7,7 @@ RUST_PENDING: set[str] = set()
 RUST_EXCEPTIONS: dict[str, str] = {
     "protocol/in_msg.rs": "exhaustive enum",
     "protocol/out_msg.rs": "exhaustive enum",
-    "theme/colors.rs": "colors! macro and its 33 colours",
+    "theme/colors.rs": "colors! macro and its 34 colours",
     "lens/glass.rs": "Compositor trait impl",
     "win_icons/exe_icon_rgba.rs": "one unsafe GDI sequence; cfg(windows)/cfg(not(windows)) pair",
     "win_icons/exe_description.rs": "cfg(windows)/cfg(not(windows)) pair",

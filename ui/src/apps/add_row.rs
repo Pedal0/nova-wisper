@@ -1,4 +1,4 @@
-use rune::{El, col, row, text, text_input};
+use rune::{El, row, text, text_input};
 
 use crate::protocol::emit;
 use crate::theme;
@@ -8,8 +8,8 @@ use super::adding::Adding;
 use super::apps::Apps;
 use super::mono::mono;
 
-pub(super) fn add_row(adding: &Adding) -> El {
-    col().w_full().padding(10.0).gap(8.0).radius(theme::R_CARD).fill(theme::panel()).border_gradient(1.0, theme::rim_top(), theme::rim_bottom())
+pub(super) fn add_row(adding: &Adding, acrylic: bool) -> El {
+    theme::card(acrylic).w_full().padding(10.0).gap(8.0)
         .child(text("Nom pour la commande vocale").font(theme::meta()).color(theme::muted()))
         .child(text_input(&adding.name, theme::body()).single_line().on_edit(|s: &mut Apps| &mut s.adding.as_mut().unwrap().name)
             .px(10.0).py(7.0).radius(theme::R_CONTROL).fill(theme::ground()).color(theme::ink()))

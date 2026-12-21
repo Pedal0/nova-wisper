@@ -1,4 +1,4 @@
-# engines/cohere/cohere_transcriber
+# engines/cohere/cohere_transcriber — CohereTranscriber, one file per method
 
 `CohereTranscriber`, Cohere Transcribe 2 / Nano on local weights; each method has its own file.
 

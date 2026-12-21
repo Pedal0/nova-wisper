@@ -1,4 +1,4 @@
-# ui/src/pill/phase
+# ui/src/pill/phase — dictation stage label over the pill
 
 Where the dictation is, shown as a label over the pill's text.
 

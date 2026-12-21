@@ -1,4 +1,4 @@
-# ui/src/dispatcher
+# ui/src/dispatcher — routes each Nova message to its target
 
 Routes each message Nova sends to the pill, the tray or a window.
 

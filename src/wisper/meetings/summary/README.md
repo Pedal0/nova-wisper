@@ -1,4 +1,4 @@
-# meetings/summary
+# meetings/summary — structured meeting minutes from the API
 
 Structured meeting minutes; only the reviewed text is sent to the configured API.
 

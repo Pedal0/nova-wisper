@@ -1,4 +1,4 @@
-# dictation/orchestrator/tokens
+# dictation/orchestrator/tokens — helpers over timed tokens
 
 Helpers over timed tokens (token, start, duration).
 

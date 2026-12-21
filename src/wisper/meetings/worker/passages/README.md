@@ -1,4 +1,4 @@
-# meetings/worker/passages
+# meetings/worker/passages — continuous per-track transcription passages
 
 Continuous transcription of each track: which audio to decode next, and the passages it yields.
 

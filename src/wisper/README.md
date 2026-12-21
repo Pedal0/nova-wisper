@@ -1,4 +1,4 @@
-# src/wisper
+# src/wisper — the Nova push-to-talk dictation app
 
 The Nova push-to-talk dictation app: hotkey, microphone, local transcription, text injection, meetings and the UI around them.
 

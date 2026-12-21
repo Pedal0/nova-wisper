@@ -1,4 +1,4 @@
-# dictation/orchestrator/chunking
+# dictation/orchestrator/chunking — cutting captured audio into chunks
 
 Cutting the captured audio into chunks that are decoded once.
 

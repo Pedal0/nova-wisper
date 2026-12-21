@@ -1,4 +1,4 @@
-# meetings/manager/meeting_manager/translation
+# meetings/manager/meeting_manager/translation — MeetingManager: translating minutes
 
 Methods of `MeetingManager` for translating minutes and showing the result.
 

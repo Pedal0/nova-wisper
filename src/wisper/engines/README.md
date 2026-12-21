@@ -1,4 +1,4 @@
-# engines
+# engines — speech engines, model files, child process
 
 The speech engines: Parakeet and Cohere transcribers, their model files and the child process that hosts them.
 

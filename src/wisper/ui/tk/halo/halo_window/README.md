@@ -1,4 +1,4 @@
-# ui/tk/halo/halo_window
+# ui/tk/halo/halo_window — click-through Win32 layer below the Tk root
 
 A non-activating, click-through Win32 layer kept below the Tk root: one file per method, attached in `halo_window.py`.
 

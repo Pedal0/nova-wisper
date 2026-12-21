@@ -1,4 +1,4 @@
-# ui/src/protocol
+# ui/src/protocol — JSON-line messages between Nova and the UI
 
 Messages between Nova (Python) and this UI: UTF-8 JSON, one object per line.
 

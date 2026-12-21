@@ -1,4 +1,4 @@
-# meetings/worker/audio
+# meetings/worker/audio — reading and windowing meeting WAV audio
 
 Reading and windowing meeting WAV audio.
 

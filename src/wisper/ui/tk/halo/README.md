@@ -1,4 +1,4 @@
-# ui/tk/halo
+# ui/tk/halo — translucent glow behind the Tk capsule
 
 Per-pixel translucent glow behind the chroma-keyed Tk dictation capsule.
 

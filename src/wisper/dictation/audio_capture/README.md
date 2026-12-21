@@ -1,4 +1,4 @@
-# dictation/audio_capture
+# dictation/audio_capture — 16 kHz mono microphone capture
 
 16 kHz mono microphone capture whose callback only accumulates frames.
 

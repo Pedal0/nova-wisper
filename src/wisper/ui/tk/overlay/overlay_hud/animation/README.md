@@ -1,4 +1,4 @@
-# ui/tk/overlay/overlay_hud/animation
+# ui/tk/overlay/overlay_hud/animation — OverlayHUD methods that animate the capsule
 
 Methods of `OverlayHUD` that animate the capsule.
 

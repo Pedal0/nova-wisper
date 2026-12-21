@@ -1,4 +1,4 @@
-# notes
+# notes — voice notes: storage, notepad, Rune publishing
 
 Voice notes: JSON storage, a tkinter notepad fallback, and publishing the list to the Rune UI.
 

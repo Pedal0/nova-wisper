@@ -1,4 +1,4 @@
-# launcher/app_launcher/api
+# launcher/app_launcher/api — entry points called from outside
 
 Entry points called from outside, plus the background command run.
 

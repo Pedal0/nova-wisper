@@ -1,4 +1,4 @@
-# ui/tk/windows_ui
+# ui/tk/windows_ui — shared native widgets for settings and meetings
 
 Shared native widgets for settings and meeting windows.
 

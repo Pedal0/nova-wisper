@@ -1,4 +1,4 @@
-# ui/rune/rune_ui
+# ui/rune/rune_ui — the RuneUI class, one file per method
 
 The `RuneUI` class: one file per method, attached in `rune_ui.py`.
 

@@ -1,4 +1,4 @@
-# meetings/speaker_models
+# meetings/speaker_models — pinned ONNX speaker-pipeline assets
 
 Pinned ONNX assets used by the local meeting speaker pipeline.
 

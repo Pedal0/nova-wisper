@@ -1,4 +1,4 @@
-# engines/model_process
+# engines/model_process — keep the model in a child process
 
 Keep the model in a child process so unloading actually returns RAM.
 

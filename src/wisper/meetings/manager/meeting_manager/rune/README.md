@@ -1,4 +1,4 @@
-# meetings/manager/meeting_manager/rune
+# meetings/manager/meeting_manager/rune — MeetingManager: dialogs and publishing to Rune
 
 Methods of `MeetingManager` for dialogs and publishing to the Rune window.
 

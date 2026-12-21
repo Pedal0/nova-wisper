@@ -1,4 +1,4 @@
-# ui/tk
+# ui/tk — the tkinter interface
 
 The tkinter interface: tray icon, Tk host thread, shared widgets, dictation overlay and halo.
 

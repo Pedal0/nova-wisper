@@ -1,4 +1,4 @@
-# dictation/orchestrator/capture
+# dictation/orchestrator/capture — capture lifecycle of the orchestrator
 
 Capture lifecycle of the orchestrator.
 

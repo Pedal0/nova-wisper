@@ -1,4 +1,4 @@
-# meetings/capture/track_writer
+# meetings/capture/track_writer — writes mono 16 kHz WAV files
 
 Writes PCM16 blocks of any rate and channel count as mono 16 kHz WAV files of a bounded length.
 

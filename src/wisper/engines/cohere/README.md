@@ -1,4 +1,4 @@
-# engines/cohere
+# engines/cohere — the Cohere Transcribe engine
 
 The Cohere Transcribe engine, run with Transformers on local weights.
 

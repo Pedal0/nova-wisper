@@ -1,4 +1,4 @@
-# ui/src/tray
+# ui/src/tray — tray icon and native menu
 
 The tray icon and its native menu, rebuilt from each `tray` state Nova sends. The menu is the native Windows one: it cannot take the glass look.
 

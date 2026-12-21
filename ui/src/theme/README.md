@@ -1,4 +1,4 @@
-# ui/src/theme
+# ui/src/theme — design tokens
 
 Design tokens (docs/superpowers/specs/2026-12-08-rune-ui-design.md, amendment of 2026-12-09): the original tkinter pill and PR #8's window palette.
 

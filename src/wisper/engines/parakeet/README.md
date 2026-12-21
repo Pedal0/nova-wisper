@@ -1,4 +1,4 @@
-# engines/parakeet
+# engines/parakeet — the Parakeet-TDT engine on sherpa-onnx
 
 The Parakeet-TDT engine, run with sherpa-onnx.
 

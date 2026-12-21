@@ -1,4 +1,4 @@
-# meetings/store
+# meetings/store — local meeting documents, atomic JSON updates
 
 Local meeting documents. Audio is streamed separately; JSON updates are atomic.
 

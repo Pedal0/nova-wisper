@@ -1,4 +1,4 @@
-# notes/note_manager/window
+# notes/note_manager/window — the tk notepad window
 
 The tk notepad window. All methods here MUST run on the tk main thread.
 

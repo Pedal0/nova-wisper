@@ -1,4 +1,4 @@
-# startup/nova_app
+# startup/nova_app — the NovaApp class, one file per method
 
 The `NovaApp` class: one file per method, attached in `nova_app.py`. Its state (flags, lock, UI parts) lives on `self`.
 

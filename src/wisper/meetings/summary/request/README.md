@@ -1,4 +1,4 @@
-# meetings/summary/request
+# meetings/summary/request — API calls that return minutes JSON
 
 API calls that return minutes JSON.
 

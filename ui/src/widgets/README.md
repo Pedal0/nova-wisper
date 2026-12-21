@@ -1,4 +1,4 @@
-# ui/src/widgets
+# ui/src/widgets — shared buttons, switch and Lucide icons
 
 Widgets shared by the windows: buttons, the switch and the Lucide icons.
 

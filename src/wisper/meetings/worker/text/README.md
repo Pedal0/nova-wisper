@@ -1,4 +1,4 @@
-# meetings/worker/text
+# meetings/worker/text — cutting passage words at sentence ends
 
 Cutting the timed words of a decoded passage at sentence ends.
 

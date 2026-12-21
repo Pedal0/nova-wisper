@@ -1,4 +1,4 @@
-# launcher
+# launcher — voice app launcher driven by an LLM
 
 Voice app launcher: asks an LLM which apps to open or close, and manages the registered apps.
 

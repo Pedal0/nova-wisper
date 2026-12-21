@@ -1,4 +1,4 @@
-# ui
+# ui — Rune bridge and tkinter windows
 
 The interface code: the Rune bridge and the tkinter windows, tray and overlay.
 

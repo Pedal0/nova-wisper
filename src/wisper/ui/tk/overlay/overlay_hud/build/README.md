@@ -1,4 +1,4 @@
-# ui/tk/overlay/overlay_hud/build
+# ui/tk/overlay/overlay_hud/build — OverlayHUD methods that build the window
 
 Methods of `OverlayHUD` that build the window and its canvas items.
 

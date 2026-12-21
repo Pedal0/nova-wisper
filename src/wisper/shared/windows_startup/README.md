@@ -1,4 +1,4 @@
-# shared/windows_startup
+# shared/windows_startup — the Windows logon entry that starts Nova
 
 The Windows logon entry that starts Nova.
 

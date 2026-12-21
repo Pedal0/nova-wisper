@@ -1,4 +1,4 @@
-# ui/tk/tray_app
+# ui/tk/tray_app — tkinter system tray icon
 
 System tray icon: toggles listening, opens notes, quits the app.
 

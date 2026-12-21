@@ -1,4 +1,4 @@
-# ui/rune
+# ui/rune — JSON-lines link to nova-ui.exe (Rune)
 
 Talks to nova-ui.exe (Rune): UTF-8 JSON lines, Python -> UI on stdin, UI -> Python on stdout.
 

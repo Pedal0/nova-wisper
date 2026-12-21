@@ -1,4 +1,4 @@
-# ui/src/notes
+# ui/src/notes — the Notes window
 
 The Notes window: notes dictated with "nova note …", newest first; Python owns notes.json.
 

@@ -1,4 +1,4 @@
-# ui/rune/rune_tray
+# ui/rune/rune_tray — the tray menu in the Rune UI
 
 The tray menu in the Rune UI: same constructor as TrayApp, state pushed to nova-ui as `tray` messages.
 

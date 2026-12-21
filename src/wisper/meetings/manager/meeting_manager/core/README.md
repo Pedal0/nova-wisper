@@ -1,4 +1,4 @@
-# meetings/manager/meeting_manager/core
+# meetings/manager/meeting_manager/core — MeetingManager: data folder, errors, jobs, closing
 
 Methods of `MeetingManager` for data folder, errors, background jobs, ticking and closing.
 

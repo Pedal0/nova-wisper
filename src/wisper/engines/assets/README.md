@@ -1,4 +1,4 @@
-# engines/assets
+# engines/assets — local model paths and pinned Cohere checkpoints
 
 Local model paths and the official, revision-pinned Cohere checkpoints.
 

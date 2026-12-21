@@ -1,4 +1,4 @@
-# notes/note_manager/storage
+# notes/note_manager/storage — reading and writing the notes JSON
 
 Reading and writing the notes JSON file.
 

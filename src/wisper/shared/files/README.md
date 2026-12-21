@@ -1,4 +1,4 @@
-# shared/files
+# shared/files — Nova data folder and safe JSON writes
 
 Where Nova keeps its data and how it writes JSON safely.
 

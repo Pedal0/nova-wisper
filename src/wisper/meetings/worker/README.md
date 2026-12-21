@@ -1,4 +1,4 @@
-# meetings/worker
+# meetings/worker — resumable speaker turns and ASR, disposable process
 
 Incremental, resumable speaker turns and ASR in a disposable process.
 

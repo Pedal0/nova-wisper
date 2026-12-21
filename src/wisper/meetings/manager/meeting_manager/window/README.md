@@ -1,4 +1,4 @@
-# meetings/manager/meeting_manager/window
+# meetings/manager/meeting_manager/window — MeetingManager: opening and listing meeting windows
 
 Methods of `MeetingManager` for opening, listing and selecting in the meeting windows.
 

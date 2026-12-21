@@ -1,4 +1,4 @@
-# meetings/manager/meeting_manager/minutes
+# meetings/manager/meeting_manager/minutes — MeetingManager: generate, approve, save, export minutes
 
 Methods of `MeetingManager` for generating, approving, saving, copying and exporting minutes.
 

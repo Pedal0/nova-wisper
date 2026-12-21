@@ -1,4 +1,4 @@
-# ui/src/pill/pill
+# ui/src/pill/pill — the pill overlay's state
 
 The pill overlay's state: typing, the flash timer, the fade and the queued stages.
 

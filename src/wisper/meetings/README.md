@@ -1,4 +1,4 @@
-# meetings
+# meetings — meeting features, grouped by role
 
 Meeting features of Nova, grouped by role.
 

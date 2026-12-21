@@ -1,4 +1,4 @@
-# ui/src/settings
+# ui/src/settings — the Paramètres window
 
 The Paramètres window: Python sends its tabs and fields (src/wisper/settings/constants.py stays the one list of them), this window edits drafts and sends them all back; Python converts, validates and answers with a status.
 

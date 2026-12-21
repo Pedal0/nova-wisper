@@ -1,4 +1,4 @@
-# dictation/orchestrator/text
+# dictation/orchestrator/text — decoding and buffering of chunk text
 
 Decoding and buffering of chunk text.
 

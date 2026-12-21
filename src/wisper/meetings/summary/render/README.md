@@ -1,4 +1,4 @@
-# meetings/summary/render
+# meetings/summary/render — minutes as plain text and HTML
 
 Minutes as plain text and HTML.
 

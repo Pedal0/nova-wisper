@@ -1,4 +1,4 @@
-# meetings/importing
+# meetings/importing — transcript imports and audio/video decoding
 
 Local transcript imports and bounded audio/video decoding into meeting WAV lots.
 

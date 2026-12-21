@@ -1,4 +1,4 @@
-# ui/src/lens
+# ui/src/lens — liquid-glass lenses
 
 Liquid-glass lenses: each `El::effect(LENS)` slot becomes a rune-fx lens that refracts and magnifies what Rune drew under it (tab labels), after the compositor of Rune's showreel example.
 

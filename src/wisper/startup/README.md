@@ -1,4 +1,4 @@
-# startup
+# startup — starting Nova: arguments, config, checks, wiring
 
 Starting Nova: argument parsing, logging and config, the `--check-*` modes and the `NovaApp` wiring.
 

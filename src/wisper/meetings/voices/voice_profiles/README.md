@@ -1,4 +1,4 @@
-# meetings/voices/voice_profiles
+# meetings/voices/voice_profiles — the saved voice profile registry
 
 The saved voice profile registry.
 

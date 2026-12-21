@@ -1,4 +1,4 @@
-# startup/nova_app/events
+# startup/nova_app/events — NovaApp handlers for hotkey, tray, UI, meetings
 
 Methods of `NovaApp` called by the hotkey, the tray, the Rune UI and the meetings.
 

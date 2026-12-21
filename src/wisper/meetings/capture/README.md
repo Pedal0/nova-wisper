@@ -1,4 +1,4 @@
-# meetings/capture
+# meetings/capture — two WASAPI streams and one disk writer
 
 Two WASAPI input streams, a bounded callback queue, and a single disk writer.
 

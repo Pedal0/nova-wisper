@@ -1,4 +1,4 @@
-# notes/note_manager/api
+# notes/note_manager/api — public methods, safe from any thread
 
 Public methods: safe to call from any thread, they marshal the work through `schedule_ui`.
 

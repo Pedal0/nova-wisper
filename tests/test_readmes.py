@@ -39,3 +39,10 @@ def test_every_folder_has_a_complete_readme():
         for token in tokens:
             if token.endswith((".py", ".rs", ".json", "/")):
                 assert (folder / token).exists(), f"{readme} lists missing {token}"
+
+
+def test_every_readme_heading_names_its_folder_and_job():
+    # `grep -rm1 '^# ' src/wisper ui/src --include=README.md` then reads as a map of the tree.
+    for folder in _checked_folders():
+        first = (folder / "README.md").read_text(encoding="utf-8").splitlines()[0]
+        assert re.match(r"^# \S+ — \S", first), f"{folder / 'README.md'}: heading must be '# <path> — <job>'"

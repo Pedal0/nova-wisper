@@ -1,4 +1,4 @@
-# shared/http
+# shared/http — rules for APIs that receive a key
 
 Rules for talking to an API that receives a key.
 

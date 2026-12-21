@@ -1,4 +1,4 @@
-# shared/free_models
+# shared/free_models — OpenRouter free-model fallback
 
 OpenRouter free-model fallback.
 

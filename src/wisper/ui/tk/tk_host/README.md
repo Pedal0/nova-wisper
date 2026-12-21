@@ -1,4 +1,4 @@
-# ui/tk/tk_host
+# ui/tk/tk_host — withdrawn Tk root on its own thread
 
 A withdrawn Tk root on its own thread for the tkinter windows the Rune UI does not draw yet.
 

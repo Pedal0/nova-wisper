@@ -1,4 +1,4 @@
-# startup/nova_app/lifecycle
+# startup/nova_app/lifecycle — NovaApp run and shutdown
 
 Methods of `NovaApp` that run it and shut it down.
 

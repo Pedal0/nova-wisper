@@ -1,4 +1,4 @@
-# meetings/capture/meeting_recorder
+# meetings/capture/meeting_recorder — records microphone and system audio
 
 Records microphone and system audio into a meeting folder.
 

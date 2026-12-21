@@ -1,4 +1,4 @@
-# ui/tk/overlay/overlay_hud
+# ui/tk/overlay/overlay_hud — floating dictation HUD, one file per method
 
 Glass-like floating dictation HUD: one file per method, attached in `overlay_hud.py`.
 

@@ -1,4 +1,4 @@
-# ui/src/meetings/dialogs
+# ui/src/meetings/dialogs — the Réunions window's dialogs
 
 The Réunions window's dialogs, drawn as glass cards over its body; the toolbar stays usable (Stop recording included). src/wisper/meetings/manager/ decides everything: each button sends the dialog's answer back and Python checks it (consent before recording, an explicit Envoyer before any API request).
 

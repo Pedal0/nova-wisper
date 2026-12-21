@@ -1,4 +1,4 @@
-# startup/nova_app/build
+# startup/nova_app/build — NovaApp methods that build its parts
 
 Methods of `NovaApp` that build its parts, called in order by `run`.
 

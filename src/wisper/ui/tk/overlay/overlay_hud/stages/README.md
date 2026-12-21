@@ -1,4 +1,4 @@
-# ui/tk/overlay/overlay_hud/stages
+# ui/tk/overlay/overlay_hud/stages — OverlayHUD dictation stages on the Tk thread
 
 Methods of `OverlayHUD` that run on the Tk thread to move through the dictation stages.
 

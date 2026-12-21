@@ -1,4 +1,4 @@
-# meetings/worker/voices
+# meetings/worker/voices — speaker turns, attribution, overlaps and echo
 
 Speaker turns, attribution, overlaps and echo detection for meeting chunks.
 

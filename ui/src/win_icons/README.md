@@ -1,4 +1,4 @@
-# ui/src/win_icons
+# ui/src/win_icons — an executable's icon and description
 
 An executable's real icon and its "FileDescription", read through Win32 for the Applications window.
 

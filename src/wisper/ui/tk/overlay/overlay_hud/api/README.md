@@ -1,4 +1,4 @@
-# ui/tk/overlay/overlay_hud/api
+# ui/tk/overlay/overlay_hud/api — public OverlayHUD methods, any thread
 
 Public methods of `OverlayHUD`, called from any thread.
 

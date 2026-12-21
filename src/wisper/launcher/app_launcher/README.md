@@ -1,4 +1,4 @@
-# launcher/app_launcher
+# launcher/app_launcher — AppLauncher, voice-triggered app opener/closer
 
 `AppLauncher`: voice-triggered app opener/closer with a management UI.
 

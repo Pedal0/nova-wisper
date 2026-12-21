@@ -1,4 +1,4 @@
-# shared/api_key
+# shared/api_key — DPAPI protection for the summary API key
 
 Windows user-bound DPAPI protection for the meeting summary API key.
 

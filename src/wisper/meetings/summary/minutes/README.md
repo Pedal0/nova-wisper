@@ -1,4 +1,4 @@
-# meetings/summary/minutes
+# meetings/summary/minutes — building, validating and following minutes
 
 Building, validating and following meeting minutes.
 

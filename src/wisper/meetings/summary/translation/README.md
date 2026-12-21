@@ -1,4 +1,4 @@
-# meetings/summary/translation
+# meetings/summary/translation — translating finished minutes on request
 
 Translating finished minutes on request.
 

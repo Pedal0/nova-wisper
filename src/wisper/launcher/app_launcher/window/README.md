@@ -1,4 +1,4 @@
-# launcher/app_launcher/window
+# launcher/app_launcher/window — tkinter window used without Rune
 
 The tkinter window used when no Rune UI is connected.
 

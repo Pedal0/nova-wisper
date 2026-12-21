@@ -1,4 +1,4 @@
-# meetings/manager/meeting_manager/review
+# meetings/manager/meeting_manager/review — MeetingManager: segment selection, listening, editing
 
 Methods of `MeetingManager` for segment selection, listening, editing and deleting.
 

@@ -1,4 +1,4 @@
-# meetings/manager
+# meetings/manager — meeting lifecycle and Tk review windows
 
 Meeting lifecycle and Tk review windows. All Tk work stays on the UI thread: every widget call runs there, and background work hands results back through the scheduler.
 

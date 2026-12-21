@@ -1,4 +1,4 @@
-# meetings/manager/meeting_manager/recording
+# meetings/manager/meeting_manager/recording — MeetingManager: preflight, start, stop, resume, import
 
 Methods of `MeetingManager` for preflight, start, stop, resume, cancel and import.
 

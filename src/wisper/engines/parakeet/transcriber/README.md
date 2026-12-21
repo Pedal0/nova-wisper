@@ -1,4 +1,4 @@
-# engines/parakeet/transcriber
+# engines/parakeet/transcriber — Transcriber, the sherpa-onnx Parakeet-TDT wrapper
 
 `Transcriber`, the sherpa-onnx + Parakeet-TDT wrapper; each method has its own file.
 

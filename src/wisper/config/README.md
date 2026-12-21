@@ -1,4 +1,4 @@
-# config
+# config — Nova settings: Config dataclass and config.yaml
 
 The Nova settings: the `Config` dataclass and reading or writing `config.yaml`.
 

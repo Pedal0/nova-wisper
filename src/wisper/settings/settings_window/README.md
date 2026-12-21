@@ -1,4 +1,4 @@
-# settings/settings_window
+# settings/settings_window — the SettingsWindow class, one file per method
 
 The `SettingsWindow` class: one file per method, attached in `settings_window.py`.
 

@@ -1,4 +1,4 @@
-# ui/src/meetings
+# ui/src/meetings — the Réunions window
 
 The Réunions window. src/wisper/meetings/manager/ keeps the whole meeting lifecycle (recording, transcription, consent and approval dialogs); this window shows what it publishes and sends back clicks and the summary as typed.
 

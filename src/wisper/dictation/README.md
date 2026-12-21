@@ -1,4 +1,4 @@
-# dictation
+# dictation — push-to-talk: hotkey, capture, state machine, injection
 
 Push-to-talk dictation: hotkey, microphone capture, the state machine that turns audio into text, and text injection.
 

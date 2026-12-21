@@ -1,4 +1,4 @@
-# dictation/hotkey
+# dictation/hotkey — hold-to-talk global hotkey
 
 Hold-to-talk global hotkey: a blocking hook that swallows the push-to-talk key.
 

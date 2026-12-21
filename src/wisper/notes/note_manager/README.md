@@ -1,4 +1,4 @@
-# notes/note_manager
+# notes/note_manager — NoteManager, voice note storage and notepad
 
 `NoteManager`: voice-captured note storage (JSON) with a Toplevel notepad UI.
 

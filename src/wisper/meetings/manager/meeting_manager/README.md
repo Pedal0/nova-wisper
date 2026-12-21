@@ -1,4 +1,4 @@
-# meetings/manager/meeting_manager
+# meetings/manager/meeting_manager — the MeetingManager class, one file per method
 
 The `MeetingManager` class: one file per method, attached in `meeting_manager.py`.
 

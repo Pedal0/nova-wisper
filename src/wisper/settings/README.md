@@ -1,4 +1,4 @@
-# settings
+# settings — the Paramètres window and settings tables
 
 The Paramètres window: settings tables, model install statuses, and the window that publishes to Rune or draws in tkinter.
 

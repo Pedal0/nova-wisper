@@ -1,4 +1,4 @@
-# ui/tk/overlay
+# ui/tk/overlay — the tkinter dictation capsule
 
 The dictation capsule: pre-rendered frames, colors and the `OverlayHUD` class.
 

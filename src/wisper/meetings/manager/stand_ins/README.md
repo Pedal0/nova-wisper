@@ -1,4 +1,4 @@
-# meetings/manager/stand_ins
+# meetings/manager/stand_ins — Tk stand-in widgets for the Rune window
 
 Minimal widget classes that answer the Tk calls MeetingManager makes when Rune draws the Réunions window.
 

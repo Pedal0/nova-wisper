@@ -1,4 +1,4 @@
-# ui/src
+# ui/src — nova-ui, Nova's visible Rust UI
 
 nova-ui: Nova's visible UI. Nova (Python) starts it and drives it over stdin/stdout.
 

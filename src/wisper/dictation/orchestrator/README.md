@@ -1,4 +1,4 @@
-# dictation/orchestrator
+# dictation/orchestrator — state machine turning audio into dictated text
 
 State machine IDLE → CAPTURE → FINALISE → INJECT → IDLE that turns audio chunks and tokens into dictated text.
 

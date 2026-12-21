@@ -1,4 +1,4 @@
-# ui/src/pill
+# ui/src/pill — the dictation pill
 
 The dictation pill: grows from a drop at the bottom centre and rises into place (the original tkinter pill), glass with a coloured beam (Alex's reference), and a label over the text naming the dictation's stage, paced so each one reads (PR #9's staged pill).
 

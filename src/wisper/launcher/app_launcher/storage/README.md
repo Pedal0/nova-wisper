@@ -1,4 +1,4 @@
-# launcher/app_launcher/storage
+# launcher/app_launcher/storage — launcher data and its JSON file
 
 Access to the launcher data and its JSON file.
 

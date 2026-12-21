@@ -1,4 +1,4 @@
-# ui/src/apps
+# ui/src/apps — the Applications window
 
 The Applications window: apps "nova ouvre …" can launch. Python owns launcher.json; the command assistant's server, model and key are edited in Paramètres (Assistant tab), which a button opens.
 

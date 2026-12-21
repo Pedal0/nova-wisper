@@ -1,4 +1,4 @@
-# meetings/voices
+# meetings/voices — speaker voice prints and profile registry
 
 Speaker voice prints: normalizing, matching and the saved profile registry.
 

@@ -1,4 +1,4 @@
-# shared
+# shared — helpers used by several parts of Nova
 
 Helpers used by several parts of Nova: files, HTTP, API key storage, logging, single instance, clipboard and startup entry.
 

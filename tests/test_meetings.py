@@ -8,14 +8,36 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from wisper.config import Config, load_config, save_config
-from wisper.html_clipboard import cf_html
-from wisper.meeting_capture import MeetingRecorder, TrackWriter
-from wisper.meeting_models import EMBEDDING_MODEL
-from wisper.meeting_store import (VoiceProfiles, create_meeting, delete_meeting, edit_segment, enrollment_vectors,
-                                 local_audio, match_voice, meetings, read_json, read_meeting, recover_meeting, write_json)
-from wisper.meeting_summary import generate_minutes, minutes_html, minutes_text, request_parts, validate_minutes
-from wisper.meeting_worker import audio_window, collapse_overlaps, echo_pair, read_audio, run_meeting, speaker_for
+from wisper.config.config import Config
+from wisper.config.load_config import load_config
+from wisper.config.save_config import save_config
+from wisper.shared.html_clipboard.cf_html import cf_html
+from wisper.meetings.capture.meeting_recorder.meeting_recorder import MeetingRecorder
+from wisper.meetings.capture.track_writer.track_writer import TrackWriter
+from wisper.meetings.speaker_models.constants import EMBEDDING_MODEL
+from wisper.meetings.voices.voice_profiles.voice_profiles import VoiceProfiles
+from wisper.meetings.store.create_meeting import create_meeting
+from wisper.meetings.store.delete_meeting import delete_meeting
+from wisper.meetings.store.edit_segment import edit_segment
+from wisper.meetings.voices.enrollment_vectors import enrollment_vectors
+from wisper.meetings.store.local_audio import local_audio
+from wisper.meetings.voices.match_voice import match_voice
+from wisper.meetings.store.meetings import meetings
+from wisper.meetings.store.read_json import read_json
+from wisper.meetings.store.read_meeting import read_meeting
+from wisper.meetings.store.recover_meeting import recover_meeting
+from wisper.shared.files.write_json import write_json
+from wisper.meetings.summary.minutes.generate_minutes import generate_minutes
+from wisper.meetings.summary.minutes.request_parts import request_parts
+from wisper.meetings.summary.minutes.validate_minutes import validate_minutes
+from wisper.meetings.summary.render.minutes_html import minutes_html
+from wisper.meetings.summary.render.minutes_text import minutes_text
+from wisper.meetings.worker.audio.audio_window import audio_window
+from wisper.meetings.worker.audio.read_audio import read_audio
+from wisper.meetings.worker.run_meeting import run_meeting
+from wisper.meetings.worker.voices.collapse_overlaps import collapse_overlaps
+from wisper.meetings.worker.voices.echo_pair import echo_pair
+from wisper.meetings.worker.voices.speaker_for import speaker_for
 
 
 def document():
@@ -65,7 +87,7 @@ def test_checkpoint_read_retries_transient_lock_but_propagates_persistent_error(
             raise PermissionError("checkpoint locked")
         return read(source, **kwargs)
     monkeypatch.setattr(Path, "read_text", locked)
-    monkeypatch.setattr("wisper.meeting_store.time.sleep", lambda seconds: None)
+    monkeypatch.setattr("wisper.meetings.store.read_json.time.sleep", lambda seconds: None)
     if failures == 20:
         with pytest.raises(PermissionError, match="checkpoint locked"):
             read_json(path)
@@ -200,14 +222,14 @@ def test_worker_falls_back_resumes_and_keeps_edits(tmp_path, monkeypatch):
     write_json(folder / "meeting.json", data)
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
     engine = SimpleNamespace(transcribe=lambda audio: "Texte reconnu", unload=lambda: None)
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda cfg, root: engine)
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda cfg, root: engine)
     run_meeting(folder, tmp_path, Config(), threading.Event())
     result = read_json(folder / "meeting.json")
     assert result["state"] == "ready" and result["warnings"]
     assert len(result["segments"]) == 1 and result["segments"][0]["text"] == "Texte reconnu"
     result["segments"][0]["text"] = "Correction conservée"
     write_json(folder / "meeting.json", result)
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda *args: pytest.fail("must not load ASR"))
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda *args: pytest.fail("must not load ASR"))
     run_meeting(folder, tmp_path, Config(), threading.Event())
     result = read_json(folder / "meeting.json")
     assert len(result["segments"]) == 1 and result["segments"][0]["text"] == "Correction conservée"
@@ -230,7 +252,7 @@ def test_worker_cancellation_keeps_completed_passages(tmp_path, monkeypatch):
         cancel.set()
         return "Passage terminé"
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda *args: SimpleNamespace(transcribe=decode, unload=lambda: None))
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda *args: SimpleNamespace(transcribe=decode, unload=lambda: None))
     run_meeting(folder, tmp_path, Config(), cancel)
     result = read_json(folder / "meeting.json")
     assert result["state"] == "cancelled"
@@ -255,8 +277,10 @@ def test_resuming_keeps_manual_text_and_echo_inclusion(tmp_path, monkeypatch):
     edit_segment(data, "mic", "Correction humaine conservée", "a")
     write_json(folder / "meeting.json", data)
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda *args: pytest.fail("manual text must not be retranscribed"))
-    monkeypatch.setattr("wisper.meeting_worker.audio_window", lambda *args: pytest.fail("manual inclusion must skip echo detection"))
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda *args: pytest.fail("manual text must not be retranscribed"))
+    monkeypatch.setattr("wisper.meetings.worker.run_meeting.audio_window", lambda *args: pytest.fail("manual inclusion must skip echo detection"))
+    monkeypatch.setattr("wisper.meetings.worker.voices.diarize_chunk.audio_window", lambda *args: pytest.fail("manual inclusion must skip echo detection"))
+    monkeypatch.setattr("wisper.meetings.worker.voices.flag_echoes.audio_window", lambda *args: pytest.fail("manual inclusion must skip echo detection"))
     run_meeting(folder, tmp_path, Config(), threading.Event())
     result = read_json(folder / "meeting.json")
     assert result["state"] == "ready"
@@ -332,33 +356,36 @@ def test_missing_deadline_renders_as_unspecified():
 
 
 def test_summary_credentials_rollback_and_endpoint_binding(tmp_path, monkeypatch):
-    from wisper import api_key as secrets
+    from wisper.shared.api_key.load_api_key import load_api_key
+    from wisper.shared.api_key.save_api_key import save_api_key
+    from wisper.shared.api_key.save_summary_settings import save_summary_settings
     from dataclasses import replace
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(secrets, "_crypt", lambda data, decrypt: data)
+    for reader in ("load_api_key", "save_api_key"):
+        monkeypatch.setattr(f"wisper.shared.api_key.{reader}._crypt", lambda data, decrypt: data)
     path = tmp_path / "config.yaml"
     old = Config(summary_base_url="https://a.example/v1", summary_model="model")
     new = replace(old, summary_base_url="https://b.example/v1")
-    secrets.save_summary_settings(path, old, "key-a")
+    save_summary_settings(path, old, "key-a")
     def locked(*args):
         raise PermissionError("config locked")
     with monkeypatch.context() as context:
-        context.setattr("wisper.config.save_config", locked)
+        context.setattr("wisper.config.save_config.save_config", locked)
         with pytest.raises(PermissionError):
-            secrets.save_summary_settings(path, new, "key-b")
+            save_summary_settings(path, new, "key-b")
     assert load_config(path) == old
-    assert secrets.load_api_key(old.summary_base_url) == "key-a"
+    assert load_api_key(old.summary_base_url) == "key-a"
     # If rollback itself is interrupted, a mismatched secret must still fail closed.
-    secrets.save_api_key("key-b", new.summary_base_url)
+    save_api_key("key-b", new.summary_base_url)
     with pytest.raises(ValueError, match="URL"):
-        secrets.load_api_key(old.summary_base_url)
-    secrets.save_summary_settings(path, new, "key-b")
-    assert load_config(path) == new and secrets.load_api_key(new.summary_base_url) == "key-b"
+        load_api_key(old.summary_base_url)
+    save_summary_settings(path, new, "key-b")
+    assert load_config(path) == new and load_api_key(new.summary_base_url) == "key-b"
 
 
 def test_minutes_validation_consent_cancellation_and_partitioning(monkeypatch):
     payloads = []
-    monkeypatch.setattr("wisper.meeting_summary._request", lambda cfg, key, payload: payloads.append(payload) or minutes())
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", lambda cfg, key, payload: payloads.append(payload) or minutes())
     cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
     cancel = threading.Event()
     with pytest.raises(InterruptedError):
@@ -443,7 +470,7 @@ def test_capture_native_channels_silent_loopback_and_idempotent_stop(tmp_path, m
 
 
 def test_shutdown_waits_for_recording_start_and_finalizes_it():
-    from wisper.meetings import MeetingManager
+    from wisper.meetings.manager.meeting_manager.meeting_manager import MeetingManager
     manager = MeetingManager.__new__(MeetingManager)
     manager._closing = threading.Event()
     manager.cancel = threading.Event()
@@ -469,7 +496,8 @@ def test_shutdown_waits_for_recording_start_and_finalizes_it():
 
 def test_http_minutes_and_errors_without_forwarding_redirects(monkeypatch):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from wisper.meeting_summary import FRENCH_LABELS, _request
+    from wisper.meetings.summary.constants import FRENCH_LABELS
+    from wisper.meetings.summary.request._request import _request
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     received = []
@@ -505,7 +533,8 @@ def test_http_minutes_and_errors_without_forwarding_redirects(monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DPAPI")
 def test_dpapi_key_roundtrip(tmp_path, monkeypatch):
-    from wisper.api_key import load_api_key, save_api_key
+    from wisper.shared.api_key.load_api_key import load_api_key
+    from wisper.shared.api_key.save_api_key import save_api_key
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path))
     save_api_key("test-é-secret")
     assert b"test" not in (tmp_path / "summary-key.dpapi").read_bytes()

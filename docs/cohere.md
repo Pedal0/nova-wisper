@@ -337,4 +337,4 @@ dialog, so it can also be used from scripts.
 - [2B model card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)
 - [Transformers Cohere ASR v2](https://huggingface.co/docs/transformers/main/en/model_doc/cohere_asr_v2)
 - Source revision and checkpoint revisions are pinned in `pyproject.toml` and
-  `src/wisper/model_assets.py` respectively; both checkpoints use Apache 2.0.
+  `src/wisper/engines/assets/constants.py` respectively; both checkpoints use Apache 2.0.

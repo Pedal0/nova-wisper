@@ -5,9 +5,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from wisper.config import Config
-from wisper.meeting_summary import (FRENCH_LABELS, _request, generate_minutes, minutes_html, minutes_text,
-                                   _translation_parts, translate_minutes, validate_minutes)
+from wisper.config.config import Config
+from wisper.meetings.summary.constants import FRENCH_LABELS
+from wisper.meetings.summary.minutes.generate_minutes import generate_minutes
+from wisper.meetings.summary.minutes.validate_minutes import validate_minutes
+from wisper.meetings.summary.render.minutes_html import minutes_html
+from wisper.meetings.summary.render.minutes_text import minutes_text
+from wisper.meetings.summary.request._request import _request
+from wisper.meetings.summary.translation._translation_parts import _translation_parts
+from wisper.meetings.summary.translation.translate_minutes import translate_minutes
 
 
 ENGLISH_LABELS = {
@@ -30,7 +36,7 @@ def config():
 
 def test_labels_come_after_the_minutes_in_the_requested_json(monkeypatch):
     seen = {}
-    monkeypatch.setattr("wisper.meeting_summary._request_json", lambda config, key, instructions, payload:
+    monkeypatch.setattr("wisper.meetings.summary.request._request._request_json", lambda config, key, instructions, payload:
                         seen.setdefault("instructions", instructions) and response("fr"))
     _request(config(), "", "{}")
     template = seen["instructions"].split("Réponds uniquement en JSON : ", 1)[1]
@@ -99,7 +105,7 @@ def test_auto_language_policy_prevents_reusing_old_french_only_cache(monkeypatch
     def request(cfg, key, payload):
         requests.append(json.loads(payload))
         return response()
-    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", request)
     result = generate_minutes(data, cfg, "", threading.Event(), cache=cache)
     assert result["language"] == "en" and len(requests) == 1
     assert requests[0]["language_policy"] == "match_dominant_spoken_language"
@@ -116,7 +122,7 @@ def test_translation_requires_each_approval_preserves_source_and_bounds_requests
         requests.append(value["text"])
         return {"text": value["text"].replace("Contexte", "Context").replace("Le projet sera livré vendredi.", "The project will ship on Friday."),
                 "language": "en", "labels": ENGLISH_LABELS}
-    monkeypatch.setattr("wisper.meeting_summary._request_json", request)
+    monkeypatch.setattr("wisper.meetings.summary.translation.translate_minutes._request_json", request)
     with pytest.raises(InterruptedError):
         translate_minutes(text, FRENCH_LABELS, "English", cfg, "", cancel, lambda value: None, lambda payload: False)
     assert not requests
@@ -132,14 +138,14 @@ def test_translation_cancel_after_response_and_malformed_language_are_rejected(m
     def request(*args):
         cancel.set()
         return {"text": "Hello", "language": "en", "labels": ENGLISH_LABELS}
-    monkeypatch.setattr("wisper.meeting_summary._request_json", request)
+    monkeypatch.setattr("wisper.meetings.summary.translation.translate_minutes._request_json", request)
     with pytest.raises(InterruptedError):
         translate_minutes("Bonjour", None, "English", config(), "", cancel, lambda value: None, lambda payload: True)
     bad = response()
     bad["labels"] = {**ENGLISH_LABELS, "actions": "line\nbreak"}
     with pytest.raises(ValueError, match="libellés"):
         validate_minutes(bad, set(), set())
-    monkeypatch.setattr("wisper.meeting_summary._request_json", lambda *args: {"summary": "Missing language"})
+    monkeypatch.setattr("wisper.meetings.summary.request._request._request_json", lambda *args: {"summary": "Missing language"})
     with pytest.raises(ValueError, match="langue"):
         _request(config(), "", "text")
 
@@ -158,6 +164,6 @@ def test_inconsistent_translation_sections_are_rejected(monkeypatch, field):
     responses = [{"text": "First", "language": "en", "labels": ENGLISH_LABELS},
                  {"text": "Second", "language": "en", "labels": ENGLISH_LABELS}]
     responses[1][field] = "fr" if field == "language" else {**ENGLISH_LABELS, "context": "Background"}
-    monkeypatch.setattr("wisper.meeting_summary._request_json", lambda *args: responses.pop(0))
+    monkeypatch.setattr("wisper.meetings.summary.translation.translate_minutes._request_json", lambda *args: responses.pop(0))
     with pytest.raises(ValueError, match="entre les sections"):
         translate_minutes("paragraph\n" * 1500, None, "English", config(), "", threading.Event(), lambda _: None, lambda _: True)

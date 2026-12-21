@@ -3,8 +3,16 @@ import threading
 import pytest
 
 pytest.importorskip("winreg")  # startup entry lives in the Windows registry
-from wisper import rune_tray
-from wisper.rune_tray import RuneTray
+from wisper.ui.rune.rune_tray import handle, push
+from wisper.ui.rune.rune_tray.rune_tray import RuneTray
+
+
+def patch_startup(monkeypatch, name, value):
+    """Patches `name` in every module that reads it."""
+    readers = [module for module in (push, handle) if hasattr(module, name)]
+    assert readers
+    for module in readers:
+        monkeypatch.setattr(module, name, value)
 
 
 class RecordingUI:
@@ -41,7 +49,7 @@ def wait_idle(tray):
 
 
 def test_push_sends_tray_state(monkeypatch):
-    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: True)
+    patch_startup(monkeypatch, "startup_enabled", lambda: True)
     ui = RecordingUI()
     tray, _ = make_tray(ui)
     tray.run_detached()
@@ -59,7 +67,7 @@ def test_push_sends_tray_state(monkeypatch):
 
 
 def test_model_click_calls_on_model(monkeypatch):
-    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: False)
+    patch_startup(monkeypatch, "startup_enabled", lambda: False)
     ui = RecordingUI()
     tray, calls = make_tray(ui)
     tray.handle("model:parakeet")
@@ -69,7 +77,7 @@ def test_model_click_calls_on_model(monkeypatch):
 
 
 def test_pause_ignored_while_busy(monkeypatch):
-    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: False)
+    patch_startup(monkeypatch, "startup_enabled", lambda: False)
     release = threading.Event()
     started = []
     ui = RecordingUI()
@@ -86,8 +94,8 @@ def test_pause_ignored_while_busy(monkeypatch):
 
 def test_startup_click_toggles_registry(monkeypatch):
     state = {"on": False}
-    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: state["on"])
-    monkeypatch.setattr(rune_tray, "set_startup", lambda cmd: state.__setitem__("on", cmd is not None))
+    patch_startup(monkeypatch, "startup_enabled", lambda: state["on"])
+    patch_startup(monkeypatch, "set_startup", lambda cmd: state.__setitem__("on", cmd is not None))
     ui = RecordingUI()
     tray, _ = make_tray(ui)
     tray.handle("startup")
@@ -97,7 +105,7 @@ def test_startup_click_toggles_registry(monkeypatch):
 
 
 def test_meeting_items_reach_the_state_and_their_callbacks(monkeypatch):
-    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: False)
+    patch_startup(monkeypatch, "startup_enabled", lambda: False)
     calls = []
     ui = RecordingUI()
     tray, _ = make_tray(ui, on_settings=lambda: calls.append("settings"), on_meetings=lambda: calls.append("meetings"),
@@ -111,7 +119,7 @@ def test_meeting_items_reach_the_state_and_their_callbacks(monkeypatch):
 
 
 def test_quit_calls_on_quit(monkeypatch):
-    monkeypatch.setattr(rune_tray, "startup_enabled", lambda: False)
+    patch_startup(monkeypatch, "startup_enabled", lambda: False)
     ui = RecordingUI()
     tray, calls = make_tray(ui)
     tray.handle("listening")

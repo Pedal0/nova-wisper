@@ -11,7 +11,7 @@ import pytest
 
 
 def test_frozen_sherpa_preloads_its_bundled_runtime(tmp_path, monkeypatch):
-    from wisper.transcriber import load_sherpa
+    from wisper.engines.parakeet.load_sherpa import load_sherpa
     internal = tmp_path / "_internal"
     dll = internal / "sherpa_onnx/lib/onnxruntime.dll"
     dll.parent.mkdir(parents=True)
@@ -32,7 +32,7 @@ def test_frozen_sherpa_preloads_its_bundled_runtime(tmp_path, monkeypatch):
                                               ("ctrl droite", "right ctrl"), ("A", "a")])
 def test_hotkey_alias_handles_press_and_release(name, event_name, monkeypatch):
     keyboard = pytest.importorskip("keyboard")
-    from wisper.hotkey import HotkeyListener
+    from wisper.dictation.hotkey.hotkey_listener import HotkeyListener
     events = []
     listener = HotkeyListener(name, lambda: events.append("press"), lambda: events.append("release"))
     monkeypatch.setattr(listener, "_dispatch", lambda fn: fn())
@@ -43,7 +43,7 @@ def test_hotkey_alias_handles_press_and_release(name, event_name, monkeypatch):
 
 
 def test_read_only_installation_logs_in_local_data(tmp_path, monkeypatch):
-    from wisper import logging_setup
+    from wisper.shared import setup_logging as logging_setup
     target = tmp_path / "local"
     monkeypatch.setenv("NOVA_DATA_DIR", str(target))
     handler_type = logging_setup.RotatingFileHandler
@@ -63,13 +63,14 @@ def test_read_only_installation_logs_in_local_data(tmp_path, monkeypatch):
 
 
 def test_failed_note_save_keeps_old_file_and_unsaved_text(tmp_path, monkeypatch, caplog):
-    from wisper import notes
+    import tkinter.messagebox
+    from wisper.notes.note_manager.note_manager import NoteManager
     path = tmp_path / "notes.json"
     path.write_text("[]", encoding="utf-8")
     errors = []
-    manager = notes.NoteManager(lambda fn: fn(), path)
+    manager = NoteManager(lambda fn: fn(), path)
     monkeypatch.setattr(manager, "_open_or_refresh", lambda: None)
-    monkeypatch.setattr(notes.messagebox, "showerror", lambda *args, **kwargs: errors.append(args))
+    monkeypatch.setattr(tkinter.messagebox, "showerror", lambda *args, **kwargs: errors.append(args))
     def disk_full(*args):
         raise OSError("disk full")
     monkeypatch.setattr(Path, "replace", disk_full)
@@ -82,13 +83,14 @@ def test_failed_note_save_keeps_old_file_and_unsaved_text(tmp_path, monkeypatch,
 
 
 def test_failed_launcher_removal_keeps_registration(tmp_path, monkeypatch):
-    from wisper import launcher
+    import tkinter.messagebox
+    from wisper.launcher.app_launcher.app_launcher import AppLauncher
     path = tmp_path / "launcher.json"
     data = {"apps": [{"name": "Editor", "path": "editor.exe"}], "llm": {}}
     path.write_text(json.dumps(data), encoding="utf-8")
     errors = []
-    manager = launcher.AppLauncher(lambda fn: fn(), None, path)
-    monkeypatch.setattr(launcher.messagebox, "showerror", lambda *args, **kwargs: errors.append(args))
+    manager = AppLauncher(lambda fn: fn(), None, path)
+    monkeypatch.setattr(tkinter.messagebox, "showerror", lambda *args, **kwargs: errors.append(args))
     def disk_full(*args):
         raise OSError("disk full")
     monkeypatch.setattr(Path, "replace", disk_full)

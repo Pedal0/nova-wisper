@@ -1,105 +1,30 @@
 //! nova-ui: Nova's visible UI. Nova (Python) starts it and drives it over stdin/stdout.
 
 mod apps;
-mod dialogs;
+mod constants;
+mod dispatcher;
+mod glass;
 mod lens;
 mod meetings;
 mod notes;
 mod pill;
 mod protocol;
 mod settings;
+mod spec;
 mod theme;
 mod tray;
+mod widgets;
 mod win_icons;
 
 use std::io::BufRead;
 
-use rune::{App, AppHandle, AppSpec, ColorScheme, OverlayHandle, WindowSpec, el};
+use rune::{App, AppSpec, ColorScheme, WindowSpec, el};
 
+use constants::TOOLING_FLAGS;
+use dispatcher::Dispatcher;
+use glass::glass;
 use protocol::{In, Out, emit, parse_line};
-
-/// Reddit Sans (text) and JetBrains Mono (paths, addresses), SIL OFL; licences in `fonts/`.
-const FONTS: &[&[u8]] = &[
-    include_bytes!("../fonts/RedditSans-Variable.ttf"),
-    include_bytes!("../fonts/JetBrainsMono-Variable.ttf"),
-];
-
-/// Rune's headless tooling flags: with one of these, preview windows replace the live UI.
-const TOOLING_FLAGS: &[&str] =
-    &["--snap", "--trace", "--tree", "--frames", "--strip", "--first-pixels", "--list-scenes", "--list-windows"];
-
-/// What the stdin thread drives.
-struct Dispatcher {
-    pill: OverlayHandle<pill::Pill>,
-    tray: Option<rune::Tray>,
-    recording: bool,
-    notes: AppHandle<notes::Notes>,
-    apps: AppHandle<apps::Apps>,
-    settings: AppHandle<settings::Settings>,
-    meetings: AppHandle<meetings::Meetings>,
-}
-
-impl Dispatcher {
-    fn handle(&mut self, msg: In) {
-        match msg {
-            In::PillShow | In::PillHide | In::PillText { .. } | In::PillFlash { .. } | In::PillConfig { .. } | In::PillPhase { .. } => {
-                pill::send(&self.pill, msg)
-            }
-            In::Tray(state) => {
-                if let Some(tray) = &self.tray {
-                    if state.recording != self.recording {
-                        self.recording = state.recording;
-                        let _ = tray.set_icon(tray::icon(state.recording));
-                        tray.set_tooltip(if state.recording { "Nova — enregistrement en cours" } else { "Nova" });
-                    }
-                    tray.set_menu(tray::menu(&state));
-                }
-            }
-            In::Notes { items, open } => {
-                self.notes.update(move |s, _| s.set_items(items));
-                if open {
-                    self.notes.open();
-                    self.notes.focus();
-                }
-            }
-            In::Apps(state) => {
-                let open = state.open;
-                self.apps.update(move |s, _| s.set_state(state));
-                if open {
-                    self.apps.open();
-                    self.apps.focus();
-                }
-            }
-            In::Settings(state) => {
-                let open = state.open;
-                self.settings.update(move |s, _| s.set_state(state));
-                if open {
-                    self.settings.open();
-                    self.settings.focus();
-                }
-            }
-            In::Meetings(state) => {
-                let open = state.open;
-                self.meetings.update(move |s, _| s.apply(state));
-                if open {
-                    self.meetings.open();
-                    self.meetings.focus();
-                }
-            }
-            // The stdin loop stops on Quit before it gets here; no wildcard, so a new message must be routed.
-            In::Quit => {}
-        }
-    }
-}
-
-/// A Nova window: transparent, so its glass root can show Windows' blur of the desktop behind it.
-fn glass<S: 'static>(spec: AppSpec<S>) -> App<S> {
-    App::new(spec).window_options(rune::WindowOptions { transparent: true, ..Default::default() }).compositor(lens::Glass::default())
-}
-
-fn spec<S>(title: &'static str, size: (f32, f32), init: fn() -> S, view: fn(&S, &mut rune::Cx<S>) -> rune::El) -> AppSpec<S> {
-    AppSpec { fonts: FONTS, families: theme::FAMILIES, ..AppSpec::new(title, size, init, view) }
-}
+use spec::spec;
 
 fn main() {
     let tooling = std::env::args().any(|a| TOOLING_FLAGS.contains(&a.as_str()));

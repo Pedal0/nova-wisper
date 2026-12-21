@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from wisper.orchestrator import _NOTE_RE, _NOVA_PREFIX_RE
+from wisper.dictation.orchestrator.constants import _NOTE_RE, _NOVA_PREFIX_RE
 
 
 # ── Note trigger ──────────────────────────────────────────────────────────────

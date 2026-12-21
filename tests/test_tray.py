@@ -3,7 +3,7 @@ import threading
 import pytest
 
 pytest.importorskip("winreg")  # the tray is Windows-only
-from wisper.tray import TrayApp
+from wisper.ui.tk.tray_app.tray_app import TrayApp
 
 
 def test_model_menu_lists_marks_and_switches():

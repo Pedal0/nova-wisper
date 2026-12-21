@@ -1,6 +1,6 @@
 import json
 
-from wisper.launcher import AppLauncher
+from wisper.launcher.app_launcher.app_launcher import AppLauncher
 
 
 class Pill:

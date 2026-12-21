@@ -2,14 +2,14 @@ import numpy as np
 import pytest
 from types import SimpleNamespace
 
-from wisper.audio_capture import AudioCapture
+from wisper.dictation.audio_capture.audio_capture import AudioCapture
 
 
 def test_failed_stream_start_releases_microphone(monkeypatch):
     closed = []
     def start():
         raise RuntimeError("device failed")
-    monkeypatch.setattr("wisper.audio_capture.sd.InputStream", lambda **kwargs: SimpleNamespace(
+    monkeypatch.setattr("wisper.dictation.audio_capture.start.sd.InputStream", lambda **kwargs: SimpleNamespace(
         start=start, close=lambda: closed.append(True)))
     cap = AudioCapture()
     with pytest.raises(RuntimeError, match="device failed"):

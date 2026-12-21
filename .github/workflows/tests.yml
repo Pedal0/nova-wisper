@@ -62,4 +62,9 @@ jobs:
             tests/test_settings_ui.py \
             tests/test_meetings_rune.py \
             tests/test_module_names.py \
+            tests/test_layout.py \
+            tests/test_readmes.py \
+            tests/test_rust_layout.py \
+            tests/test_hooks.py \
+            tests/test_startup_imports.py \
             -v

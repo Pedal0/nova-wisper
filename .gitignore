@@ -4,8 +4,8 @@ __pycache__/
 models/
 .pytest_cache/
 *.egg-info/
-dist/
-build/
+/dist/
+/build/
 notes.json
 launcher.json
 nova.log*

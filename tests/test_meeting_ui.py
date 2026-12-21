@@ -6,9 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from wisper.config import Config
-from wisper.meeting_store import create_meeting, read_json, write_json
-from wisper.meetings import MeetingManager
+from wisper.config.config import Config
+from wisper.meetings.store.create_meeting import create_meeting
+from wisper.meetings.store.read_json import read_json
+from wisper.shared.files.write_json import write_json
+from wisper.meetings.manager.meeting_manager.meeting_manager import MeetingManager
 
 
 @pytest.fixture
@@ -53,7 +55,8 @@ def test_level_probe_never_acquires_resources_on_tk_thread(root, tmp_path, monke
     monkeypatch.setattr(manager, "resources", calls.append)
     stopped = threading.Event()
     probe = SimpleNamespace(levels={"microphone": 0, "system": 0}, start=lambda: None, stop=stopped.set)
-    monkeypatch.setattr("wisper.meetings.MeetingRecorder", lambda *args: probe)
+    for reader in ("recording._preflight", "recording._start_recording", "rune._preflight_rune"):
+        monkeypatch.setattr("wisper.meetings.manager.meeting_manager." + reader + ".MeetingRecorder", lambda *args: probe)
     manager._preflight()
     def widgets(widget):
         for child in widget.winfo_children():
@@ -120,7 +123,7 @@ def test_minutes_can_start_during_recording_and_failure_keeps_capture_active(roo
     manager.busy = manager.transcribing = True
     manager.recorder = SimpleNamespace(active=True, stop=lambda: None)
     jobs = []
-    monkeypatch.setattr("wisper.api_key.load_api_key", lambda url: "")
+    monkeypatch.setattr("wisper.shared.api_key.load_api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done, failed)))
     manager._generate()
     assert len(jobs) == 1 and manager.summary_folder == manager.active_folder
@@ -135,7 +138,7 @@ def test_import_transcript_runs_in_background_and_opens_minutes_without_asr(root
     source = tmp_path / "teams.txt"
     source.write_text("Alice: Préparer le document.", encoding="utf-8")
     jobs, errors = [], []
-    monkeypatch.setattr("wisper.meetings.filedialog.askopenfilename", lambda **kwargs: str(source))
+    monkeypatch.setattr("tkinter.filedialog.askopenfilename", lambda **kwargs: str(source))
     monkeypatch.setattr(manager, "_background", lambda job, done, failed: jobs.append((job, done, failed)))
     monkeypatch.setattr(manager, "_launch", lambda *args, **kwargs: pytest.fail("Text must skip ASR"))
     monkeypatch.setattr(manager, "_error", errors.append)
@@ -160,7 +163,7 @@ def test_import_cancel_releases_ui_and_media_import_launches_existing_worker(roo
     source = tmp_path / "teams.txt"
     source.write_text("Texte", encoding="utf-8")
     jobs, launches = [], []
-    monkeypatch.setattr("wisper.meetings.filedialog.askopenfilename", lambda **kwargs: str(source))
+    monkeypatch.setattr("tkinter.filedialog.askopenfilename", lambda **kwargs: str(source))
     monkeypatch.setattr(manager, "_background", lambda job, done, failed: jobs.append((job, done, failed)))
     monkeypatch.setattr(manager, "_launch", launches.append)
     manager._import()
@@ -189,7 +192,7 @@ def test_translation_saves_separately_and_failure_keeps_previous_version(root, t
     data.update(state="ready", summary_text="Original corrigé par le user")
     write_json(folder / "meeting.json", data)
     jobs, shown = [], []
-    monkeypatch.setattr("wisper.api_key.load_api_key", lambda url: "")
+    monkeypatch.setattr("wisper.shared.api_key.load_api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done, failed)))
     monkeypatch.setattr(manager, "_show_translation", lambda result, **kwargs: shown.append(result))
     manager._start_translation(folder, "English")
@@ -207,8 +210,9 @@ def test_translation_saves_separately_and_failure_keeps_previous_version(root, t
 
 
 def test_settings_has_no_language_choice_for_automatic_speech_or_minutes(root, tmp_path, monkeypatch):
-    from wisper.settings import SettingsWindow
-    monkeypatch.setattr("wisper.settings.load_api_key", lambda url: "")
+    from wisper.settings.settings_window.settings_window import SettingsWindow
+    for module in ("public_state", "_apply", "_open"):
+        monkeypatch.setattr(f"wisper.settings.settings_window.{module}.load_api_key", lambda url: "")
     manager = SettingsWindow(lambda fn: fn(), tmp_path / "config.yaml", Config, lambda cfg: None, tmp_path, lambda: None, lambda: None)
     manager._open()
     assert "language" not in manager.variables and "meeting_language" not in manager.variables
@@ -219,7 +223,7 @@ def test_settings_has_no_language_choice_for_automatic_speech_or_minutes(root, t
 
 def test_translation_uses_edits_reopens_and_exports_localized_html(root, tmp_path, monkeypatch):
     import json
-    from wisper.meeting_summary import FRENCH_LABELS
+    from wisper.meetings.summary.constants import FRENCH_LABELS
     cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
     manager = MeetingManager(lambda fn: fn(), root, tmp_path, lambda: cfg, lambda active: None)
     folder = create_meeting(manager.directory())
@@ -233,10 +237,10 @@ def test_translation_uses_edits_reopens_and_exports_localized_html(root, tmp_pat
     manager._summary_modified()
     jobs, approvals, copied = [], [], []
     labels = {**FRENCH_LABELS, "context": "Context", "actions": "Action items"}
-    monkeypatch.setattr("wisper.api_key.load_api_key", lambda url: "")
+    monkeypatch.setattr("wisper.shared.api_key.load_api_key.load_api_key", lambda url: "")
     monkeypatch.setattr(manager, "_background", lambda job, done, failed, **kwargs: jobs.append((job, done)))
     monkeypatch.setattr(manager, "_approve_minutes", lambda config, payload, **kwargs: approvals.append((payload, kwargs)) or True)
-    monkeypatch.setattr("wisper.meeting_summary._request_json", lambda *args: {
+    monkeypatch.setattr("wisper.meetings.summary.translation.translate_minutes._request_json", lambda *args: {
         "text": "Context\nEdited text\nAction items\nTask | Owners | Due date\nPrepare report | Alice | Friday",
         "language": "en", "labels": labels})
     manager._start_translation(folder, "English")
@@ -261,9 +265,9 @@ def test_translation_uses_edits_reopens_and_exports_localized_html(root, tmp_pat
     text = next(w for w in viewer.winfo_children() if isinstance(w, tk.Text))
     assert str(text.cget("state")) == "disabled" and text.get("1.0", "end-1c") == result["text"]
     assert any("antérieure" in w.cget("text") for w in viewer.winfo_children() if w.winfo_class() == "TLabel")
-    monkeypatch.setattr("wisper.html_clipboard.copy_html", lambda html, text, hwnd: copied.append((html, text)))
+    monkeypatch.setattr("wisper.shared.html_clipboard.copy_html.copy_html", lambda html, text, hwnd: copied.append((html, text)))
     output = tmp_path / "translation.html"
-    monkeypatch.setattr("wisper.meetings.filedialog.asksaveasfilename", lambda **kwargs: str(output))
+    monkeypatch.setattr("tkinter.filedialog.asksaveasfilename", lambda **kwargs: str(output))
     buttons = next(w for w in viewer.winfo_children() if w.winfo_class() == "TFrame")
     for button in buttons.winfo_children():
         button.invoke()

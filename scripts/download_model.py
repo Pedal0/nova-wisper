@@ -7,7 +7,9 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from wisper.model_assets import COHERE_FILES, COHERE_MODELS, cohere_dir, validate_model
+from wisper.engines.assets.cohere_dir import cohere_dir
+from wisper.engines.assets.constants import COHERE_FILES, COHERE_MODELS
+from wisper.engines.assets.validate_model import validate_model
 
 URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"

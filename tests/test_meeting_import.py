@@ -6,10 +6,12 @@ import zipfile
 import numpy as np
 import pytest
 
-from wisper.config import Config
-from wisper.meeting_import import import_meeting
-from wisper.meeting_store import read_meeting
-from wisper.meeting_summary import generate_minutes, minutes_text, transcript_text
+from wisper.config.config import Config
+from wisper.meetings.importing.import_meeting import import_meeting
+from wisper.meetings.store.read_meeting import read_meeting
+from wisper.meetings.summary.minutes.generate_minutes import generate_minutes
+from wisper.meetings.summary.minutes.transcript_text import transcript_text
+from wisper.meetings.summary.render.minutes_text import minutes_text
 
 
 def imported(source, tmp_path, **kwargs):
@@ -40,7 +42,7 @@ def test_teams_vtt_keeps_voices_times_and_can_generate_minutes(tmp_path, monkeyp
         return {"summary": "Préparation du document", "context": "Comité", "decisions": [],
                 "actions": [{"task": "Préparer le document", "owners": [data["segments"][1]["speaker"]],
                              "sources": [data["segments"][0]["id"]], "due": None}]}
-    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", request)
     minutes = generate_minutes(data, Config(summary_base_url="http://localhost:8000/v1", summary_model="test"),
                                "", threading.Event(), approve=lambda payload: approved.append(payload) or True)
     assert "Bob" in minutes_text(data, minutes) and "Date non précisée" in minutes_text(data, minutes)
@@ -108,7 +110,7 @@ def test_docx_expanded_text_limit(tmp_path, monkeypatch):
     source = tmp_path / "huge.docx"
     with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("word/document.xml", "x" * 1000)
-    monkeypatch.setattr("wisper.meeting_import.TEXT_LIMIT", 100)
+    monkeypatch.setattr("wisper.meetings.importing._read_text.TEXT_LIMIT", 100)
     with pytest.raises(ValueError, match="32 Mio"):
         imported(source, tmp_path)
 
@@ -121,13 +123,13 @@ def test_audio_is_streamed_into_complete_lots_and_source_is_untouched(tmp_path, 
         for _ in range(123):
             wav.writeframesraw(block)
     size = source.stat().st_size
-    from wisper.meeting_capture import TrackWriter
+    from wisper.meetings.capture.track_writer.track_writer import TrackWriter
     sizes = []
     class BoundedWriter(TrackWriter):
         def append(self, pcm, start):
             sizes.append(len(pcm))
             return super().append(pcm, start)
-    monkeypatch.setattr("wisper.meeting_import.TrackWriter", BoundedWriter)
+    monkeypatch.setattr("wisper.meetings.importing._media.TrackWriter", BoundedWriter)
     folder, data = imported(source, tmp_path)
     assert data["state"] == "recorded" and data["duration"] == 123
     track = data["tracks"][0]

@@ -5,7 +5,9 @@ import urllib.error
 
 import pytest
 
-from wisper import free_models
+from wisper.shared.free_models import free_models
+from wisper.shared.free_models.call_with_fallback import call_with_fallback
+from wisper.shared.free_models.reset import reset
 
 BASE = "https://openrouter.ai/api/v1"
 CATALOG = {"data": [
@@ -32,7 +34,7 @@ CATALOG = {"data": [
 
 @pytest.fixture(autouse=True)
 def catalog(monkeypatch):
-    free_models.reset()
+    reset()
     requests = []
 
     class Response(io.BytesIO):
@@ -72,10 +74,10 @@ def test_unavailable_or_busy_free_model_falls_back_and_is_remembered(code):
         if model in ("gone/model:free", "big/model:free"):
             raise http_error(code)
         return "minutes by " + model
-    assert free_models.call_with_fallback(BASE, "gone/model:free", call) == ("minutes by mid/model:free", "mid/model:free")
+    assert call_with_fallback(BASE, "gone/model:free", call) == ("minutes by mid/model:free", "mid/model:free")
     assert calls == ["gone/model:free", "big/model:free", "mid/model:free"]
     calls.clear()
-    assert free_models.call_with_fallback(BASE, "gone/model:free", call)[1] == "mid/model:free"
+    assert call_with_fallback(BASE, "gone/model:free", call)[1] == "mid/model:free"
     assert calls == ["mid/model:free"]  # the working fallback goes first next time
 
 
@@ -86,7 +88,7 @@ def test_status_attribute_from_wrapped_errors_counts_too():
         if model == "gone/model:free":
             raise error
         return model
-    assert free_models.call_with_fallback(BASE, "gone/model:free", call)[1] == "big/model:free"
+    assert call_with_fallback(BASE, "gone/model:free", call)[1] == "big/model:free"
 
 
 @pytest.mark.parametrize("base, model, code", [
@@ -99,7 +101,7 @@ def test_other_failures_are_raised_unchanged(catalog, base, model, code):
     def call(_model):
         raise error
     with pytest.raises(urllib.error.HTTPError) as raised:
-        free_models.call_with_fallback(base, model, call)
+        call_with_fallback(base, model, call)
     assert raised.value is error and not catalog
 
 
@@ -107,7 +109,7 @@ def test_every_candidate_failing_raises_the_last_error():
     def call(model):
         raise http_error(429)
     with pytest.raises(urllib.error.HTTPError) as raised:
-        free_models.call_with_fallback(BASE, "gone/model:free", call)
+        call_with_fallback(BASE, "gone/model:free", call)
     assert raised.value.code == 429
 
 
@@ -119,7 +121,7 @@ def test_unreachable_catalog_raises_the_original_error(monkeypatch):
     def call(model):
         raise error
     with pytest.raises(urllib.error.HTTPError) as raised:
-        free_models.call_with_fallback(BASE, "gone/model:free", call)
+        call_with_fallback(BASE, "gone/model:free", call)
     assert raised.value is error
 
 
@@ -148,30 +150,31 @@ def _api(monkeypatch, replies):
 
 def test_minutes_request_falls_back_to_a_free_model(monkeypatch):
     from types import SimpleNamespace
-    from wisper import meeting_summary
+    from wisper.meetings.summary.request._request_json import _request_json
     fake_open, sent = _api(monkeypatch, {"gone/model:free": 404, "big/model:free": '{"summary": "ok"}'})
-    monkeypatch.setattr(meeting_summary, "open_api", fake_open)
+    monkeypatch.setattr("wisper.meetings.summary.request._request_json.open_api", fake_open)
     config = SimpleNamespace(summary_base_url=BASE, summary_model="gone/model:free", summary_timeout=30)
-    assert meeting_summary._request_json(config, "secret", "instructions", "payload") == {"summary": "ok"}
+    assert _request_json(config, "secret", "instructions", "payload") == {"summary": "ok"}
     assert sent == [("gone/model:free", "Bearer secret"), ("big/model:free", "Bearer secret")]
 
 
 def test_minutes_request_still_reports_http_errors(monkeypatch):
     from types import SimpleNamespace
-    from wisper import meeting_summary
+    from wisper.meetings.summary.request._request_json import _request_json
     fake_open, _ = _api(monkeypatch, {"paid/model": 404})
-    monkeypatch.setattr(meeting_summary, "open_api", fake_open)
+    monkeypatch.setattr("wisper.meetings.summary.request._request_json.open_api", fake_open)
     config = SimpleNamespace(summary_base_url=BASE, summary_model="paid/model", summary_timeout=30)
     with pytest.raises(RuntimeError, match="HTTP 404"):
-        meeting_summary._request_json(config, "secret", "instructions", "payload")
+        _request_json(config, "secret", "instructions", "payload")
 
 
 def test_launcher_falls_back_to_a_free_model(monkeypatch):
-    from wisper import launcher
+    from wisper.launcher import _call_llm as call_llm_module
+    from wisper.launcher._call_llm import _call_llm
     fake_open, sent = _api(monkeypatch, {"gone/model:free": 429,
                                          "big/model:free": '[{"app_name": "Discord", "action": "open"}]'})
-    monkeypatch.setattr(launcher, "open_api", fake_open)
-    commands = launcher._call_llm("Nova ouvre Discord", ["Discord"],
-                                  {"base_url": BASE, "api_key": "k", "model": "gone/model:free"})
+    monkeypatch.setattr(call_llm_module, "open_api", fake_open)
+    commands = _call_llm("Nova ouvre Discord", ["Discord"],
+                         {"base_url": BASE, "api_key": "k", "model": "gone/model:free"})
     assert commands == [{"app_name": "Discord", "action": "open"}]
     assert [model for model, _ in sent] == ["gone/model:free", "big/model:free"]

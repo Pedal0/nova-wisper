@@ -3,9 +3,18 @@ from dataclasses import replace
 import pytest
 
 pytest.importorskip("winreg")  # saving checks the hotkey with keyboard and the key with DPAPI
-import wisper.settings as settings_module
-from wisper.config import Config, load_config
-from wisper.settings import SettingsWindow
+from wisper.config.config import Config
+from wisper.config.load_config import load_config
+from wisper.settings.settings_window.settings_window import SettingsWindow
+
+
+def patch_load_api_key(monkeypatch, fn):
+    for module in ("public_state", "_apply", "_open"):
+        monkeypatch.setattr(f"wisper.settings.settings_window.{module}.load_api_key", fn)
+
+
+def patch_save_summary_settings(monkeypatch, fn):
+    monkeypatch.setattr("wisper.settings.settings_window._apply.save_summary_settings", fn)
 
 
 def window(tmp_path, published, applied, cfg=None, startup_cmd=None):
@@ -21,7 +30,7 @@ def window(tmp_path, published, applied, cfg=None, startup_cmd=None):
 
 
 def test_open_publishes_every_tab(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings_module, "load_api_key", lambda base_url=None: "")
+    patch_load_api_key(monkeypatch, lambda base_url=None: "")
     published = []
     window(tmp_path, published, []).open_window()
     state = published[-1]
@@ -36,9 +45,9 @@ def test_open_publishes_every_tab(tmp_path, monkeypatch):
 
 def test_save_converts_types_and_applies(tmp_path, monkeypatch):
     keys = []
-    monkeypatch.setattr(settings_module, "load_api_key", lambda base_url=None: "old-key")
-    monkeypatch.setattr(settings_module, "save_summary_settings",
-                        lambda path, cfg, key: (keys.append(key), __import__("wisper.config").config.save_config(path, cfg)))
+    patch_load_api_key(monkeypatch, lambda base_url=None: "old-key")
+    patch_save_summary_settings(monkeypatch,
+                                lambda path, cfg, key: (keys.append(key), __import__("wisper.config.save_config", fromlist=["save_config"]).save_config(path, cfg)))
     published, applied = [], []
     win = window(tmp_path, published, applied)
     win.save({"num_threads": "8", "live_preview": False, "backend": "cohere"})
@@ -49,7 +58,7 @@ def test_save_converts_types_and_applies(tmp_path, monkeypatch):
 
 
 def test_save_rejects_a_bad_number_without_applying(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings_module, "load_api_key", lambda base_url=None: "")
+    patch_load_api_key(monkeypatch, lambda base_url=None: "")
     published, applied = [], []
     window(tmp_path, published, applied).save({"num_threads": "huit"})
     assert applied == []
@@ -58,8 +67,8 @@ def test_save_rejects_a_bad_number_without_applying(tmp_path, monkeypatch):
 
 def test_new_key_or_removal_reaches_storage(tmp_path, monkeypatch):
     keys = []
-    monkeypatch.setattr(settings_module, "load_api_key", lambda base_url=None: "old-key")
-    monkeypatch.setattr(settings_module, "save_summary_settings", lambda path, cfg, key: keys.append(key))
+    patch_load_api_key(monkeypatch, lambda base_url=None: "old-key")
+    patch_save_summary_settings(monkeypatch, lambda path, cfg, key: keys.append(key))
     win = window(tmp_path, [], [], cfg=replace(Config(), summary_base_url="https://api.example.com/v1"))
     win.save({}, api_key="new-key")
     win.save({}, api_key="")
@@ -86,7 +95,7 @@ def assistant_window(tmp_path, published, launcher):
 
 
 def test_assistant_settings_get_their_own_tab_and_open_there(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings_module, "load_api_key", lambda base_url=None: "")
+    patch_load_api_key(monkeypatch, lambda base_url=None: "")
     published = []
     assistant_window(tmp_path, published, FakeLauncher()).open_window("Assistant")
     state = published[-1]
@@ -98,8 +107,8 @@ def test_assistant_settings_get_their_own_tab_and_open_there(tmp_path, monkeypat
 
 
 def test_assistant_values_are_saved_by_the_launcher_not_in_config(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings_module, "load_api_key", lambda base_url=None: "")
-    monkeypatch.setattr(settings_module, "save_summary_settings", lambda path, cfg, key: None)
+    patch_load_api_key(monkeypatch, lambda base_url=None: "")
+    patch_save_summary_settings(monkeypatch, lambda path, cfg, key: None)
     published, launcher = [], FakeLauncher()
     win = assistant_window(tmp_path, published, launcher)
     win.save({"num_threads": "4", "assistant_base_url": " https://openrouter.ai/api/v1 ", "assistant_model": "new/model"},
@@ -112,8 +121,8 @@ def test_assistant_values_are_saved_by_the_launcher_not_in_config(tmp_path, monk
 
 
 def test_assistant_key_never_goes_to_a_remote_server_in_clear(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings_module, "load_api_key", lambda base_url=None: "")
-    monkeypatch.setattr(settings_module, "save_summary_settings", lambda path, cfg, key: None)
+    patch_load_api_key(monkeypatch, lambda base_url=None: "")
+    patch_save_summary_settings(monkeypatch, lambda path, cfg, key: None)
     published, applied, launcher = [], [], FakeLauncher()
     win = window(tmp_path, published, applied)
     win.launcher = launcher
@@ -125,7 +134,7 @@ def test_assistant_key_never_goes_to_a_remote_server_in_clear(tmp_path, monkeypa
 
 
 def test_the_assistant_refuses_to_send_its_key_to_a_remote_http_server():
-    from wisper.launcher import _call_llm
+    from wisper.launcher._call_llm import _call_llm
     with pytest.raises(ValueError, match="HTTPS"):
         _call_llm("nova ouvre Spotify", ["Spotify"], {"base_url": "http://example.com/v1", "api_key": "k", "model": "m"})
 

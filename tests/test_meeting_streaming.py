@@ -8,11 +8,21 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from wisper.config import Config
-from wisper.meeting_capture import MeetingRecorder, TrackWriter
-from wisper.meeting_store import create_meeting, read_json, read_meeting, recover_meeting, write_json
-from wisper.meeting_summary import generate_minutes, follow_minutes
-from wisper.meeting_worker import commit_point, diarize_chunk, next_window, run_meeting, turn_for
+from wisper.config.config import Config
+from wisper.meetings.capture.meeting_recorder.meeting_recorder import MeetingRecorder
+from wisper.meetings.capture.track_writer.track_writer import TrackWriter
+from wisper.meetings.store.create_meeting import create_meeting
+from wisper.meetings.store.read_json import read_json
+from wisper.meetings.store.read_meeting import read_meeting
+from wisper.meetings.store.recover_meeting import recover_meeting
+from wisper.shared.files.write_json import write_json
+from wisper.meetings.summary.minutes.follow_minutes import follow_minutes
+from wisper.meetings.summary.minutes.generate_minutes import generate_minutes
+from wisper.meetings.worker.passages.next_window import next_window
+from wisper.meetings.worker.run_meeting import run_meeting
+from wisper.meetings.worker.text.commit_point import commit_point
+from wisper.meetings.worker.voices.diarize_chunk import diarize_chunk
+from wisper.meetings.worker.voices.turn_for import turn_for
 
 
 def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, monkeypatch):
@@ -31,7 +41,7 @@ def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, mo
         count = len(data.get("diarized_chunks", []))
         if count:
             checkpoints[count - 1].set()
-    monkeypatch.setattr("wisper.meeting_worker.write_json", checkpoint)
+    monkeypatch.setattr("wisper.meetings.worker.run_meeting.write_json", checkpoint)
     def engine(config, root):
         assert config.language == "auto" and config.cohere_model == "2.0"
         loads.append(True)
@@ -39,7 +49,7 @@ def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, mo
             decodes.append(audio.size)
             return f"Passage numéro {len(decodes)}"
         return SimpleNamespace(transcribe=decode, unload=lambda: unloads.append(True))
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", engine)
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", engine)
     worker = threading.Thread(target=run_meeting, args=(folder, tmp_path, Config(), cancel, True))
     worker.start()
     try:
@@ -78,7 +88,9 @@ def test_diarization_reads_each_file_alone_in_one_10s_window(tmp_path, monkeypat
     def window(folder, track, start, end):
         requested.append((start, end))
         return np.ones(round((end - start) * 16000), dtype=np.float32)
-    monkeypatch.setattr("wisper.meeting_worker.audio_window", window)
+    monkeypatch.setattr("wisper.meetings.worker.run_meeting.audio_window", window)
+    monkeypatch.setattr("wisper.meetings.worker.voices.diarize_chunk.audio_window", window)
+    monkeypatch.setattr("wisper.meetings.worker.voices.flag_echoes.audio_window", window)
     received = []
     def process(audio):
         received.append(audio)
@@ -137,7 +149,7 @@ def test_minutes_reuse_closed_sections_and_merges_but_invalidate_edits_and_desti
     def request(config, key, payload):
         requests.append(payload)
         return summary_response(payload)
-    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", request)
     def generate(partial=True, config=cfg):
         return generate_minutes(data, config, "", threading.Event(), cache=cache, partial=partial,
                                 approve=lambda payload: approvals.append(payload) or True)
@@ -173,7 +185,7 @@ def test_action_owner_can_be_a_participant_speaking_in_another_section(monkeypat
         assert json.loads(payload)["participants"] == {"a": "Alice", "b": "Bob"}
         return {"summary": "Document", "context": "Projet", "decisions": [],
                 "actions": [{"task": "Préparer le document", "sources": ["s1"], "owners": ["b"], "due": None}]}
-    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", request)
     assert generate_minutes(data, cfg, "", threading.Event())["actions"][0]["owners"] == ["b"]
 
 
@@ -187,7 +199,7 @@ def test_failed_summary_merge_keeps_successful_sections_and_requires_confirmatio
         if "partial_minutes" in json.loads(payload):
             raise RuntimeError("API indisponible")
         return summary_response(payload)
-    monkeypatch.setattr("wisper.meeting_summary._request", request)
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", request)
     with pytest.raises(RuntimeError):
         generate_minutes(data, cfg, "", threading.Event(), cache=cache,
                          checkpoint=lambda value: write_json(tmp_path / "cache.json", value))
@@ -207,7 +219,7 @@ def test_summary_follows_transcription_and_only_finishes_when_ready(tmp_path, mo
     cfg = Config(summary_base_url="http://localhost:8000/v1", summary_model="test")
     saved, cancel = threading.Event(), threading.Event()
     requests, results = [], []
-    monkeypatch.setattr("wisper.meeting_summary._request", lambda cfg, key, payload: requests.append(payload) or summary_response(payload))
+    monkeypatch.setattr("wisper.meetings.summary.minutes.generate_minutes._request", lambda cfg, key, payload: requests.append(payload) or summary_response(payload))
     def progress(value):
         if value.startswith("CR provisoire enregistré"):
             saved.set()
@@ -246,7 +258,7 @@ class TimedEngine:
 
 def two_second_meeting(tmp_path, monkeypatch, engine):
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda config, root: engine)
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda config, root: engine)
     folder = create_meeting(tmp_path)
     track = {"source": "system", "rate": 16000, "channels": 1, "chunks": []}
     capture = {"version": 1, "state": "recording", "duration": 0, "tracks": [track], "warnings": []}
@@ -270,13 +282,13 @@ def test_passages_are_cut_at_sentence_ends_not_at_the_10s_file_boundary(tmp_path
 
 def test_while_recording_the_open_sentence_waits_for_the_next_batch(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_DATA_DIR", str(tmp_path / "user"))
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda config, root: TimedEngine())
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda config, root: TimedEngine())
     first = threading.Event()
     def checkpoint(path, data):
         write_json(path, data)
         if data["segments"]:
             first.set()
-    monkeypatch.setattr("wisper.meeting_worker.write_json", checkpoint)
+    monkeypatch.setattr("wisper.meetings.worker.run_meeting.write_json", checkpoint)
     folder = create_meeting(tmp_path)
     track = {"source": "system", "rate": 16000, "channels": 1, "chunks": []}
     capture = {"version": 1, "state": "recording", "duration": 1.5, "tracks": [track], "warnings": []}
@@ -338,7 +350,7 @@ def test_a_sentence_takes_the_voice_that_speaks_most_of_it():
 
 
 def test_a_meeting_begun_before_resumes_after_its_last_transcribed_passage():
-    from wisper.meeting_worker import resume_old_meeting
+    from wisper.meetings.worker.passages.resume_old_meeting import resume_old_meeting
     track = {"source": "system", "chunks": [{"file": "a.wav", "start": 0, "duration": 10}, {"file": "b.wav", "start": 10, "duration": 10}]}
     data = {"tracks": [track], "diarized_chunks": ["a.wav", "b.wav"], "segments": [
         {"id": "1", "source": "system", "start": 0, "end": 8, "text": "Fait.", "done": True},

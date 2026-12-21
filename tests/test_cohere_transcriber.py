@@ -5,10 +5,11 @@ import sys
 import numpy as np
 import pytest
 
-from wisper.cohere_transcriber import CohereTranscriber
-from wisper.config import Config
-from wisper.model_assets import COHERE_FILES, PARAKEET_FILES, validate_model
-from wisper.transcriber import create_transcriber
+from wisper.engines.cohere.cohere_transcriber.cohere_transcriber import CohereTranscriber
+from wisper.config.config import Config
+from wisper.engines.assets.constants import COHERE_FILES, PARAKEET_FILES
+from wisper.engines.assets.validate_model import validate_model
+from wisper.engines.create_transcriber import create_transcriber
 
 
 def model_files(path, names):
@@ -92,7 +93,7 @@ def test_local_inference_language_and_reload(
 def test_fallback_is_local_and_can_be_disabled(tmp_path, monkeypatch, caplog):
     model_files(tmp_path / Config().model_dir, PARAKEET_FILES)
     fake = MagicMock()
-    monkeypatch.setattr("wisper.transcriber.Transcriber", fake)
+    monkeypatch.setattr("wisper.engines.create_transcriber.Transcriber", fake)
     create_transcriber(Config(backend="cohere"), tmp_path)
     assert fake.call_count == 1
     assert "Falling back to local Parakeet" in caplog.text
@@ -108,15 +109,15 @@ def test_checkpoint_decoder_error_uses_fallback(tmp_path, monkeypatch):
     model_files(tmp_path / Config().model_dir, PARAKEET_FILES)
     cohere = MagicMock(side_effect=CheckpointError("corrupt checkpoint"))
     parakeet = MagicMock()
-    monkeypatch.setattr("wisper.cohere_transcriber.CohereTranscriber", cohere)
-    monkeypatch.setattr("wisper.transcriber.Transcriber", parakeet)
+    monkeypatch.setattr("wisper.engines.cohere.cohere_transcriber.cohere_transcriber.CohereTranscriber", cohere)
+    monkeypatch.setattr("wisper.engines.create_transcriber.Transcriber", parakeet)
     assert create_transcriber(Config(backend="cohere"), tmp_path) is parakeet.return_value
     with pytest.raises(CheckpointError, match="corrupt checkpoint"):
         create_transcriber(Config(backend="cohere", fallback_to_parakeet=False), tmp_path)
 
 
 def test_timed_words_glue_untimed_punctuation_and_refuse_untimed_words():
-    from wisper.cohere_transcriber import _words
+    from wisper.engines.cohere._words import _words
     chunks = [{"text": "avant", "timestamp": (8.6, 8.9)}, {"text": "vendredi", "timestamp": (8.9, 9.5)},
               {"text": "J'ai", "timestamp": (10.4, 10.6)}]
     words = _words("avant vendredi ? J'ai", chunks)

@@ -1,6 +1,8 @@
 import textwrap
 import pytest
-from wisper.config import Config, load_config, save_settings
+from wisper.config.config import Config
+from wisper.config.load_config import load_config
+from wisper.config.save_settings import save_settings
 
 
 def test_load_config_reads_values(tmp_path):
@@ -102,7 +104,7 @@ def test_an_api_redirect_is_refused_so_the_key_never_reaches_another_host():
     import urllib.error
     import urllib.request
     from http.server import BaseHTTPRequestHandler, HTTPServer
-    from wisper.config import open_api
+    from wisper.shared.http.open_api import open_api
 
     reached = []
 
@@ -118,6 +120,7 @@ def test_an_api_redirect_is_refused_so_the_key_never_reaches_another_host():
 
     class Api(BaseHTTPRequestHandler):
         def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))  # unread body makes Windows send RST on close
             self.send_response(302)
             self.send_header("Location", f"http://127.0.0.1:{other.server_port}/steal")
             self.end_headers()

@@ -3,7 +3,7 @@ import time
 import pytest
 
 pytest.importorskip("ctypes.wintypes")
-from wisper.overlay import OverlayHUD
+from wisper.ui.tk.overlay.overlay_hud.overlay_hud import OverlayHUD
 
 
 def pump(overlay, seconds):

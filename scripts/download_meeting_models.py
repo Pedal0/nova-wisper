@@ -7,7 +7,8 @@ import tarfile
 import tempfile
 import urllib.request
 
-from wisper.meeting_models import DIRECTORY, validate_speaker_models
+from wisper.meetings.speaker_models.constants import DIRECTORY
+from wisper.meetings.speaker_models.validate_speaker_models import validate_speaker_models
 
 ASSETS = (
     ("speaker-segmentation-models", "sherpa-onnx-pyannote-segmentation-3-0.tar.bz2", "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488"),

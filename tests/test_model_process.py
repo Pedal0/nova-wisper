@@ -5,8 +5,8 @@ from pathlib import Path
 import psutil
 import pytest
 
-from wisper.config import Config
-from wisper.model_process import ModelProcess
+from wisper.config.config import Config
+from wisper.engines.model_process.model_process import ModelProcess
 
 
 def fake_engine(connection, config, root):
@@ -20,7 +20,7 @@ def fake_engine(connection, config, root):
 
 
 def test_unload_interrupts_decode_and_process_can_be_recreated(monkeypatch):
-    monkeypatch.setattr("wisper.model_process._serve", fake_engine)
+    monkeypatch.setattr("wisper.engines.model_process._load._serve", fake_engine)
     engine = ModelProcess(Config(), Path.cwd())
     try:
         assert engine.transcribe("first") == "first"
@@ -48,7 +48,7 @@ def test_unload_interrupts_decode_and_process_can_be_recreated(monkeypatch):
 
 
 def test_load_starts_engine_eagerly_and_unload_ends_process(monkeypatch):
-    monkeypatch.setattr("wisper.model_process._serve", fake_engine)
+    monkeypatch.setattr("wisper.engines.model_process._load._serve", fake_engine)
     engine = ModelProcess(Config(), Path.cwd())
     try:
         engine.unload()  # as after a pause
@@ -62,7 +62,7 @@ def test_load_starts_engine_eagerly_and_unload_ends_process(monkeypatch):
 
 
 def test_preload_never_resumes_a_suspended_engine(monkeypatch):
-    monkeypatch.setattr("wisper.model_process._serve", fake_engine)
+    monkeypatch.setattr("wisper.engines.model_process._load._serve", fake_engine)
     engine = ModelProcess(Config(), Path.cwd())
     finished = threading.Event()
     load = engine._load
@@ -88,7 +88,7 @@ def test_preload_never_resumes_a_suspended_engine(monkeypatch):
 
 @pytest.mark.parametrize("phase", ["loading", "decoding"])
 def test_interrupted_request_cannot_undo_a_newer_resume(monkeypatch, phase):
-    monkeypatch.setattr("wisper.model_process._serve", fake_engine)
+    monkeypatch.setattr("wisper.engines.model_process._load._serve", fake_engine)
     engine = ModelProcess(Config(), Path.cwd())
     entered, finish = threading.Event(), threading.Event()
     errors = []
@@ -124,16 +124,16 @@ def test_interrupted_request_cannot_undo_a_newer_resume(monkeypatch, phase):
 
 def test_engine_answers_timestamps_or_none_when_it_has_none(monkeypatch):
     import multiprocessing as mp
-    from wisper import model_process
+    from wisper.engines.model_process._serve import _serve
 
     class Engine:  # Cohere: text only
         backend = "cohere"
         def transcribe(self, samples, rate): return f"{len(samples)}@{rate}"
 
-    monkeypatch.setattr("wisper.logging_setup.setup_logging", lambda *a, **k: None)
-    monkeypatch.setattr("wisper.transcriber.create_transcriber", lambda config, root: Engine())
+    monkeypatch.setattr("wisper.shared.setup_logging.setup_logging", lambda *a, **k: None)
+    monkeypatch.setattr("wisper.engines.create_transcriber.create_transcriber", lambda config, root: Engine())
     parent, child = mp.Pipe()
-    server = threading.Thread(target=model_process._serve, args=(child, Config(), Path.cwd()))
+    server = threading.Thread(target=_serve, args=(child, Config(), Path.cwd()))
     server.start()
     try:
         assert parent.recv() == (True, "cohere")

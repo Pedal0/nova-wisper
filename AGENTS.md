@@ -11,14 +11,14 @@ Nova: push-to-talk dictation and meeting transcription for Windows. Python app i
 
 ## Layout rules
 
-Guarded by `tests/test_layout.py`, `tests/test_rust_layout.py` and the README test. Exceptions are listed in those two layout tests.
+Guarded by `tests/test_layout.py`, `tests/test_rust_layout.py` and `tests/test_readmes.py`. Exceptions are listed in those two layout tests.
 
 - One definition per file, the file named after it: `def _tick_partial` in `_tick_partial.py`, `OverlayHUD` in `overlay_hud.py`.
 - A class file only attaches its methods: `on_press = on_press`. Constructor lives in `init.py`, attached as `__init__ = __init__`. Properties: `name = property(name)`. Static methods: `staticmethod(...)`.
 - Folder constants in `constants.py` (`constants.rs`). Mutable module state in `state.py`.
 - Every `__init__.py` is empty (except `src/wisper/__init__.py`). No re-export shims: import the defining file, e.g. `from wisper.dictation.orchestrator.orchestrator import Orchestrator`.
-- Rust: `mod.rs` holds only `mod` and `use` lines.
-- Module docstrings live in the folder README, not in files.
+- Rust: `mod.rs` holds no definitions: only `mod`/`use`/`pub use` lines, `//!` docs and attributes such as `#[cfg(test)] mod tests;`.
+- A module docstring stays in its file; when a former module was split into a folder, its docstring opens the folder README. Never delete docstrings or explanatory comments.
 - In method files: never `super()` without arguments, never `self.__x` (name mangling breaks outside the class body).
 - A method file never imports its class file.
 - Keep lazy imports lazy (torch, sherpa_onnx, pyaudiowpatch, av). `tests/test_startup_imports.py` pins this.
@@ -28,7 +28,7 @@ Guarded by `tests/test_layout.py`, `tests/test_rust_layout.py` and the README te
 
 1. Create the file named after it, with only that definition.
 2. Method: attach it in the class file. Function: import it from its file where used.
-3. Add a README line in that folder: `` - `name.py` — what it does. `` The README test fails otherwise.
+3. Add a README line in that folder: `` - `name.py` — what it does. `` `tests/test_readmes.py` fails otherwise.
 
 ## Tests
 

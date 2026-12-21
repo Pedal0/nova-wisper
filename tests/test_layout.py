@@ -9,6 +9,7 @@ MIGRATED: list[str] = ["free_models.py", "api_key.py", "logging_setup.py", "inst
 PENDING: set[str] = set()
 EXCEPTIONS: dict[str, str] = {
     "__init__.py": "keeps __version__ (out of scope)",
+    "config/config.py": "dataclass fields and their __post_init__ validation stay together (spec exception)",
     "dictation/text_injector.py": "small class: every method ≤ 5 lines",
     "meetings/manager/stand_ins/_var.py": "small stand-in widget class",
     "meetings/manager/stand_ins/_tree.py": "small stand-in widget class",

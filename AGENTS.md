@@ -14,7 +14,7 @@ Nova: push-to-talk dictation and meeting transcription for Windows. Python app i
 Guarded by `tests/test_layout.py`, `tests/test_rust_layout.py` and `tests/test_readmes.py`. Exceptions are listed in those two layout tests.
 
 - One definition per file, the file named after it: `def _tick_partial` in `_tick_partial.py`, `OverlayHUD` in `overlay_hud.py`.
-- A class file only attaches its methods: `on_press = on_press`. Constructor lives in `init.py`, attached as `__init__ = __init__`. Properties: `name = property(name)`. Static methods: `staticmethod(...)`.
+- A class file only attaches its methods: `on_press = on_press`. Constructor lives in `init.py`, attached as `__init__ = __init__`. Properties: `name = property(name)`. Static methods: `staticmethod(...)`. Dataclasses keep their fields and validation (see EXCEPTIONS in `tests/test_layout.py`).
 - Folder constants in `constants.py` (`constants.rs`). Mutable module state in `state.py`.
 - Every `__init__.py` is empty (except `src/wisper/__init__.py`). No re-export shims: import the defining file, e.g. `from wisper.dictation.orchestrator.orchestrator import Orchestrator`.
 - Rust: `mod.rs` holds no definitions: only `mod`/`use`/`pub use` lines, `//!` docs and attributes such as `#[cfg(test)] mod tests;`.
@@ -32,7 +32,7 @@ Guarded by `tests/test_layout.py`, `tests/test_rust_layout.py` and `tests/test_r
 
 ## Tests
 
-- A test patching a name must patch it where it is read: every module that imports it, not the defining module.
+- A test patching a name must patch it where it is read: for a top-level `from X import name`, patch it in every module that imports it; for an import inside a function, patch it in the defining module X.
 - Python (repo root): `.venv/Scripts/python.exe -m pytest -q -p no:cacheprovider`, or `uv run --extra meetings --extra dev python -m pytest -q -p no:cacheprovider`. Bare `uv run pytest` fails on Windows.
 - Rust: `cargo test` in `ui/`.
 

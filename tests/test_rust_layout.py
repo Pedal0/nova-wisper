@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 UI_SRC = Path(__file__).resolve().parents[1] / "ui" / "src"
-# Top-level entries of ui/src not split yet; Tasks 15 and 16 empty it.
+# Top-level entries of ui/src not split yet; empty now, no new entries expected.
 RUST_PENDING: set[str] = set()
 RUST_EXCEPTIONS: dict[str, str] = {
     "protocol/in_msg.rs": "exhaustive enum",

@@ -4,7 +4,7 @@ The Nova push-to-talk dictation app: hotkey, microphone, local transcription, te
 
 - `app.py` — entry point: `freeze_support` for child processes, then `startup.main`.
 - `config/` — the `Config` dataclass and reading or writing `config.yaml`.
-- `dictation/` — push-to-talk dictation: hotkey, microphone, state machine and text injection.
+- `dictation/` — push-to-talk dictation: hotkey, microphone, state machine, text injection, wake word and voice-command routing (regexes in `dictation/orchestrator/constants.py`).
 - `engines/` — the speech engines (Parakeet, Cohere), their model files and the child process that hosts them.
 - `launcher/` — voice-command extraction, the LLM call and the application launcher.
 - `meetings/` — meeting features: manager, document store, voices, speaker models and audio capture.

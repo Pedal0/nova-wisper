@@ -32,10 +32,11 @@ fn main() {
         if tooling {
             let preview = AppSpec { scenes: pill::PREVIEW_SCENES, ..spec("Nova pill", (500.0, 120.0), pill::preview_init, pill::preview_view) };
             let notes = AppSpec { scenes: notes::PREVIEW_SCENES, ..spec("Notes", (360.0, 480.0), notes::Notes::default, notes::view) };
-            let settings = AppSpec { scenes: settings::PREVIEW_SCENES, ..spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view) };
-            let meetings = AppSpec { scenes: meetings::PREVIEW_SCENES, ..spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view) };
+            let settings = AppSpec { scenes: settings::PREVIEW_SCENES, poll: Some(settings::poll), ..spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view) };
+            let meetings = AppSpec { scenes: meetings::PREVIEW_SCENES, poll: Some(meetings::poll), ..spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view) };
             let apps = AppSpec { scenes: apps::PREVIEW_SCENES, ..spec("Applications", (400.0, 560.0), apps::Apps::default, apps::view) };
-            return vec![WindowSpec::new("nova-pill", preview).into(), WindowSpec::new("notes", notes).into(), WindowSpec::new("apps", apps).into(), WindowSpec::from_app("settings", glass(settings)).into(), WindowSpec::from_app("meetings", glass(meetings)).into()];
+            // Each window through `glass` as in the app: without its compositor no glass is drawn.
+            return vec![WindowSpec::new("nova-pill", preview).into(), WindowSpec::from_app("notes", glass(notes)).into(), WindowSpec::from_app("apps", glass(apps)).into(), WindowSpec::from_app("settings", glass(settings)).into(), WindowSpec::from_app("meetings", glass(meetings)).into()];
         }
         let host = App::new(spec("Nova", (1.0, 1.0), || (), |_, _| el())).windowless();
         // Windows start hidden; Nova opens them (tray clicks, "nova note …").
@@ -45,10 +46,11 @@ fn main() {
         let apps_app = glass(spec("Applications", (400.0, 560.0), apps::Apps::default, apps::view)).windowless();
         let apps = apps_app.handle();
         apps.set_color_scheme(ColorScheme::Dark);
-        let settings_app = glass(spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view)).windowless();
+        // The tabbed windows poll while their tab drop slides.
+        let settings_app = glass(AppSpec { poll: Some(settings::poll), ..spec("Paramètres", (640.0, 600.0), settings::Settings::default, settings::view) }).windowless();
         let settings = settings_app.handle();
         settings.set_color_scheme(ColorScheme::Dark);
-        let meetings_app = glass(spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view))
+        let meetings_app = glass(AppSpec { poll: Some(meetings::poll), ..spec("Réunions", (1040.0, 700.0), meetings::Meetings::default, meetings::view) })
             .windowless()
             .on_close(meetings::on_close)
             .turn_scope(|_| {}, meetings::after_turn);

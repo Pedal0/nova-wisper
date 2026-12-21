@@ -1,10 +1,10 @@
-use rune::{El, MaterialParams, SystemMaterial};
+use rune::El;
 
-use super::colors::window_tint;
+use super::colors::{slate, window_tint};
 
-/// A window's root as glass: Windows blurs the desktop behind it (transparent window, `windows-system-material`)
-/// under a smoky tint; headless renders and older Windows show the tint alone.
-pub fn glass_window(root: El) -> El {
-    root.fill(window_tint())
-        .system_material_with(SystemMaterial::Glass, MaterialParams::new().luminosity_opacity(0.45).tint_opacity(0.1).saturation(1.5))
+/// A window's root. With Windows' blur (`acrylic`: the window's Acrylic backdrop is on, Windows 11) a light slate
+/// tint over the blurred desktop. Without it (Windows 10, headless renders) slate under a still mesh-gradient
+/// wallpaper, which the liquid-glass panes bend. Call it before adding children: the wallpaper goes first.
+pub fn glass_window(root: El, acrylic: bool) -> El {
+    if acrylic { root.fill(window_tint()) } else { root.fill(slate()).child(crate::lens::backdrop()) }
 }

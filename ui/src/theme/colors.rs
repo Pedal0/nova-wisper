@@ -11,9 +11,11 @@ macro_rules! colors {
 }
 
 colors! {
-    // Windows as glass (Alex's references): a smoky tint over Windows' live blur, lighter glass cards with a
-    // top-lit rim, dark translucent fields; text and the one action colour keep PR #8's palette.
-    window_tint = 0x0d0d12, 0.45;
+    // Windows as glass (Alex's references): a light slate tint over Windows' live blur,
+    // lighter glass cards with a top-lit rim, dark translucent fields; text and the one action colour keep PR #8's
+    // palette. Without the blur the window is slate under a mesh-gradient wallpaper (`lens::backdrop`).
+    window_tint = 0x1c2230, 0.2;
+    slate = 0x1c2230, 1.0;
     // A meeting dialog: a darker glass card over a dimmed body, so its text reads over any content.
     dialog_card = 0x17171d, 0.94;
     scrim = 0x000000, 0.45;

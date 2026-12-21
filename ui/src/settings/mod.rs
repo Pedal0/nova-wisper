@@ -10,6 +10,7 @@ mod field_line;
 mod finish;
 mod input;
 mod line;
+mod poll;
 mod sample;
 mod segmented;
 mod set_state;
@@ -21,5 +22,6 @@ mod toggle;
 mod view;
 
 pub use constants::PREVIEW_SCENES;
+pub use poll::poll;
 pub use settings::Settings;
 pub use view::view;

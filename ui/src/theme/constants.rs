@@ -1,7 +1,7 @@
 use rune::{Curve, Easing};
 
-/// How the selected tab's chip and lens fly: a slight overshoot that ends at 0.38 s. A spring's long tail kept
-/// the lens flying (drawn above the label, so blurring it) for about a second after it had arrived.
+/// How a segmented control's chip flies to the chosen value: a slight overshoot that ends at 0.38 s (a spring's
+/// long tail kept it moving for about a second). Tabs use the glass drop instead (`lens::TabDrop`).
 pub const GLIDE: Curve = Curve::tween(0.38, Easing::OVERSHOOT);
 
 pub const R_WINDOW: f32 = 12.0;

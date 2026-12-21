@@ -8,7 +8,8 @@ use super::add_row::add_row;
 use super::app_row::app_row;
 use super::apps::Apps;
 
-pub fn view(s: &Apps, _: &mut Cx<Apps>) -> El {
+pub fn view(s: &Apps, cx: &mut Cx<Apps>) -> El {
+    let acrylic = cx.window_backdrop().is_active();
     let header = row().w_full().px(16.0).pt(14.0).pb(10.0).gap(8.0).center_y()
         .child(text("Applications").font(theme::title()).color(theme::ink()))
         .child(text(s.items.len().to_string()).font(theme::meta()).color(theme::muted()).grow(1.0))
@@ -21,7 +22,7 @@ pub fn view(s: &Apps, _: &mut Cx<Apps>) -> El {
     }
     list = list.children(s.items.iter().map(|a| app_row(s, a)));
     if let Some(adding) = &s.adding {
-        list = list.child(add_row(adding));
+        list = list.child(add_row(adding, acrylic));
     }
     let status = s.status.as_ref().map(|st| {
         row().w_full().px(16.0).pt(6.0).child(text(st.text.clone()).font(theme::meta()).color(if st.ok { theme::muted() } else { theme::danger() }))
@@ -41,7 +42,7 @@ pub fn view(s: &Apps, _: &mut Cx<Apps>) -> El {
     if let Some(status) = status {
         body = body.child(status);
     }
-    theme::glass_window(col().w_full().h_full())
+    theme::glass_window(col().w_full().h_full(), acrylic)
         .child(header)
         // The faded edges show that more apps are hidden above or below.
         .child(body.scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).grow(1.0).min_h(0.0))

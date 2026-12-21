@@ -18,4 +18,6 @@ pub struct Settings {
     pub assistant_key: TextEdit,
     pub startup: Option<bool>,
     pub status: Option<Status>,
+    /// The tab bar's glass drop, sliding to `tab`.
+    pub drop: crate::lens::TabDrop,
 }

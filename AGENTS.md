@@ -4,7 +4,7 @@ Nova: push-to-talk dictation and meeting transcription for Windows. Python app i
 
 Find your task below, read the folder `README.md` it names (its heading names the folder's job, its lines list every entry), then open the one file. Do not grep the tree first. Before a change that other files depend on, read `docs/change-impact.md`. Architecture map: `docs/architecture.svg`. Feature guides: `docs/cohere.md`, `docs/meetings.md`.
 
-Deliberate ICM deviations: each folder's `README.md` plays the role of ICM's `CONTEXT.md` (code folders are shelves, not pipeline stages, so no inputs, outputs or check section); READMEs are hand-written, and `tests/test_readmes.py` keeps them complete instead of a generated index.
+Deliberate ICM deviations: each folder's `README.md` plays the role of ICM's `CONTEXT.md` (code folders are shelves, not pipeline stages, so no inputs, outputs or check section); READMEs are hand-written, and `tests/test_readmes.py` keeps them complete instead of a generated index; the layout rules below stay in this entry file (about 1,500 tokens, above ICM's 800) because every edit needs them.
 
 ## Where things live
 

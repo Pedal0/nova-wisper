@@ -9,6 +9,7 @@ from wisper.meetings.voices.voice_profiles.voice_profiles import VoiceProfiles
 from wisper.meetings.worker.audio.at_least_half_second import at_least_half_second
 from wisper.meetings.worker.audio.audio_window import audio_window
 from wisper.meetings.worker.constants import WINDOW
+from wisper.meetings.worker.diarizer.constants import MEMORY
 from wisper.meetings.worker.meeting_variant import meeting_variant
 from wisper.meetings.worker.passages.add_segment import add_segment
 from wisper.meetings.worker.passages.next_window import next_window
@@ -38,16 +39,12 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
             directory = validate_speaker_models(root)
             from wisper.engines.parakeet.load_sherpa import load_sherpa
             sherpa = load_sherpa()
-            diarization_config = sherpa.OfflineSpeakerDiarizationConfig(
-                segmentation=sherpa.OfflineSpeakerSegmentationModelConfig(
-                    pyannote=sherpa.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(directory / "segmentation.onnx")),
-                    num_threads=config.num_threads, provider="cpu"),
-                embedding=sherpa.SpeakerEmbeddingExtractorConfig(model=str(directory / "embedding.onnx"), num_threads=config.num_threads),
-                clustering=sherpa.FastClusteringConfig(num_clusters=-1, threshold=.3),
-                min_duration_on=.2, min_duration_off=.3,
-            )
-            diarizer = sherpa.OfflineSpeakerDiarization(diarization_config)
-            extractor = sherpa.SpeakerEmbeddingExtractor(diarization_config.embedding)
+            extractor = sherpa.SpeakerEmbeddingExtractor(sherpa.SpeakerEmbeddingExtractorConfig(
+                model=str(directory / "embedding.onnx"), num_threads=config.num_threads))
+            from wisper.meetings.worker.diarizer.speaker_diarizer import SpeakerDiarizer
+            diarizer = SpeakerDiarizer(directory, config.num_threads)
+            if not diarizer.recall(folder / MEMORY):
+                data.pop("channels", None)  # their numbers mean nothing any more: voices are linked by their sound
         except Exception as exc:
             data["warnings"].append(f"Identification vocale indisponible : {exc}. Transcription sans attribution.")
         try:
@@ -76,15 +73,17 @@ def run_meeting(folder: Path, root: Path, config, cancel, live: bool = False) ->
             diarized = set(data.get("diarized_chunks", []))
             pending = sorted([(c, t) for t in data["tracks"] for c in t["chunks"] if c["file"] not in diarized],
                              key=lambda pair: pair[0]["start"])
-            # A little committed lookahead keeps words at WAV boundaries intact.
+            # The diarizer hears a little of the next file, so the last words of this one are not cut from it.
             available = [(c, t) for c, t in pending if not recording or
-                         (c.get("closed") and data["duration"] >= c["start"] + c["duration"] + .3)]
+                         (c.get("closed") and data["duration"] >= c["start"] + c["duration"] + .5)]
             for chunk, track in available[:2]:
                 if cancel.is_set():
                     break
                 data["progress"] = f"Identification des voix : {chunk['start']:.0f}–{chunk['start'] + chunk['duration']:.0f} s"
                 save()
                 diarize_chunk(folder, data, chunk, track, diarizer, extractor, profiles)
+                if diarizer:
+                    diarizer.remember(folder / MEMORY)
                 save()
             tracks = {t["source"]: t for t in data["tracks"]}
             cursors, diarized, changed = data["asr_until"], set(data.get("diarized_chunks", [])), set()

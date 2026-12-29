@@ -103,8 +103,8 @@
   <text x="930" y="635" class="section">Processus enfant — traitement de réunion</text>
   <text x="930" y="665" class="code">meetings/worker · actif pendant la capture</text>
   <text x="930" y="701" class="body">1. WAV → plages audio utiles → mono 16 kHz</text>
-  <text x="930" y="735" class="body">2. Diarisation pyannote INT8 → tours de parole</text>
-  <text x="930" y="769" class="body">3. Embeddings ERes2Net → rapprochement des voix</text>
+  <text x="930" y="735" class="body">2. Diarisation Nemotron 3 → tours de parole</text>
+  <text x="930" y="769" class="body">3. Empreintes ERes2Net → comparaison des voix</text>
   <text x="930" y="803" class="body">4. ASR Transcribe 2.0 / Nano → segments horodatés</text>
   <text x="930" y="844" class="small">Checkpoints JSON · annulation/reprise · repli sans diarisation</text>
   <text x="930" y="876" class="small">Modèles conservés entre les lots ; arrêt après le dernier lot.</text>

@@ -50,6 +50,7 @@ jobs:
             tests/test_download_model.py \
             tests/test_meetings.py \
             tests/test_meeting_streaming.py \
+            tests/test_speaker_matching.py \
             tests/test_meeting_import.py \
             tests/test_meeting_languages.py \
             tests/test_meeting_ui.py \

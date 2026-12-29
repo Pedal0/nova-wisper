@@ -2,6 +2,7 @@ import uuid
 
 from wisper.meetings.store.edit_segment import edit_segment
 from wisper.meetings.store.read_meeting import read_meeting
+from wisper.meetings.store.redirect_channels import redirect_channels
 from wisper.shared.files.write_json import write_json
 
 
@@ -20,6 +21,7 @@ def _edit_rune(self, folder, data, segment):
             current = read_meeting(folder / "meeting.json")
             current["speakers"].setdefault(key, data["speakers"][key])
             if a.get("merge") is True and key != segment["speaker"]:
+                redirect_channels(current, segment["speaker"], key)
                 for other in current["segments"]:
                     if other["speaker"] == segment["speaker"] and other["id"] != segment["id"]:
                         edit_segment(current, other["id"], other["text"], key)

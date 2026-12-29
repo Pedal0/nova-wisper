@@ -35,9 +35,8 @@ from wisper.meetings.summary.render.minutes_text import minutes_text
 from wisper.meetings.worker.audio.audio_window import audio_window
 from wisper.meetings.worker.audio.read_audio import read_audio
 from wisper.meetings.worker.run_meeting import run_meeting
-from wisper.meetings.worker.voices.collapse_overlaps import collapse_overlaps
 from wisper.meetings.worker.voices.echo_pair import echo_pair
-from wisper.meetings.worker.voices.speaker_for import speaker_for
+from wisper.meetings.worker.voices.likeness import likeness
 
 
 def document():
@@ -187,8 +186,6 @@ def test_voice_margin_model_and_manual_correction(tmp_path):
     store.remember("Bob", [[.99, .01]], EMBEDDING_MODEL)
     assert match_voice([1, 0], store.load(), EMBEDDING_MODEL)[0] is None
     assert match_voice([0, 1], store.load(), EMBEDDING_MODEL)[0] is None
-    speakers = {}
-    assert speaker_for([1, 0], speakers, store.load()) == speaker_for([1, .01], speakers, store.load())
     data = document()
     data["speakers"]["b"] = {"name": "Bob"}
     data["segments"][0]["embedding"] = [1, 0]
@@ -200,10 +197,7 @@ def test_voice_margin_model_and_manual_correction(tmp_path):
     assert enrollment_vectors(data, "b") == []
 
 
-def test_overlap_and_echo_are_conservative():
-    turns = [SimpleNamespace(start=0, end=4, speaker=0), SimpleNamespace(start=3, end=5, speaker=1)]
-    merged = collapse_overlaps(turns)
-    assert len(merged) == 1 and merged[0].overlap and merged[0].speaker == -1
+def test_echo_is_conservative():
     a, b = {"source": "microphone", "text": "Une phrase complète."}, {"source": "system", "text": "Une phrase complète."}
     rng = np.random.default_rng(1)
     audio = rng.normal(size=32000).astype(np.float32)
@@ -296,7 +290,7 @@ def test_speaker_only_correction_updates_voice_but_leaves_asr_pending():
     edit_segment(data, "s1", "", "b")
     assert not data["segments"][0]["done"]
     assert "centroid" not in data["speakers"]["a"]
-    assert speaker_for([1, 0], data["speakers"], {}) == "b"
+    assert likeness(data["speakers"]["b"], [1, 0]) == 1 and likeness(data["speakers"]["a"], [1, 0]) == -1
 
 
 def test_final_capture_save_can_be_retried(tmp_path, monkeypatch):

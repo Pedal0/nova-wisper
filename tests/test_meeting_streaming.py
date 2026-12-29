@@ -83,26 +83,38 @@ def test_live_batches_are_committed_once_and_tail_drains_after_stop(tmp_path, mo
         writer.close()
 
 
-def test_diarization_reads_each_file_alone_in_one_10s_window(tmp_path, monkeypatch):
-    requested = []
+def test_diarization_reads_each_file_once_and_a_little_of_the_next(tmp_path, monkeypatch):
+    requested, received = [], []
     def window(folder, track, start, end):
         requested.append((start, end))
         return np.ones(round((end - start) * 16000), dtype=np.float32)
-    monkeypatch.setattr("wisper.meetings.worker.run_meeting.audio_window", window)
     monkeypatch.setattr("wisper.meetings.worker.voices.diarize_chunk.audio_window", window)
-    monkeypatch.setattr("wisper.meetings.worker.voices.flag_echoes.audio_window", window)
-    received = []
-    def process(audio):
-        received.append(audio)
-        return SimpleNamespace(sort_by_start_time=lambda: [
-            SimpleNamespace(start=8, end=11, speaker=0), SimpleNamespace(start=15, end=19, speaker=1)])
+    def activity(source, audio):
+        received.append((source, audio.size))
+        heard = np.zeros((audio.size // 160 - 40, 8), dtype=np.float32)
+        heard[-100:, 0] = heard[200:300, 5] = 1
+        return heard
     data = {"segments": [], "speakers": {}, "warnings": []}
-    diarize = lambda chunk: diarize_chunk(tmp_path, data, chunk, {"source": "system"}, SimpleNamespace(process=process), None, {})
+    extractor = SimpleNamespace(create_stream=lambda: pytest.fail("1 s is too short for a print"))
+    diarize = lambda chunk: diarize_chunk(tmp_path, data, chunk, {"source": "system"}, SimpleNamespace(activity=activity), extractor, {})
     diarize({"start": 560, "duration": 10, "file": "system-00056.wav"})
-    assert requested == [(560, 570)] and len(received[0]) == 10 * 16000  # no silence: one window, not two
-    assert [(t["start"], t["end"]) for t in data["turns"]] == [(568, 570)]  # turns stay inside the file
-    diarize({"start": 570, "duration": 6.5, "file": "system-00057.wav"})
-    assert len(received[1]) == 10 * 16000 and not received[1][104000:].any()  # a shorter last file is padded
+    diarize({"start": 570, "duration": 9, "file": "system-00057.wav"})
+    assert requested == [(560, 570.4), (570, 579.4)] and received == [("system", 166400), ("system", 150400)]
+    assert [(t["start"], t["end"]) for t in data["turns"]] == [(562, 563), (569, 570), (572, 573), (578, 579)]  # turns stay inside the file
+    five, zero = data["turns"][0]["speaker"], data["turns"][1]["speaker"]
+    assert [t["speaker"] for t in data["turns"]] == [five, zero, five, zero] and five != zero  # one channel, one speaker
+    assert not data["warnings"] and data["diarized_chunks"] == ["system-00056.wav", "system-00057.wav"]
+
+
+def test_a_murmur_is_transcribed_but_adds_nobody(tmp_path, monkeypatch):
+    monkeypatch.setattr("wisper.meetings.worker.voices.diarize_chunk.audio_window",
+                        lambda folder, track, start, end: np.ones(round((end - start) * 16000), dtype=np.float32))
+    heard = np.zeros((1000, 8), dtype=np.float32)
+    heard[300:500, 2] = .4
+    data = {"segments": [], "speakers": {}, "warnings": []}
+    diarize_chunk(tmp_path, data, {"start": 0, "duration": 10, "file": "a.wav"}, {"source": "system"},
+                  SimpleNamespace(activity=lambda source, audio: heard), None, {})
+    assert [(t["start"], t["end"], t["speaker"]) for t in data["turns"]] == [(3, 5, "unknown")] and not data["speakers"]
 
 
 def test_capture_checkpoint_never_overwrites_transcription_and_recovery_keeps_both(tmp_path):
@@ -347,6 +359,8 @@ def test_a_sentence_takes_the_voice_that_speaks_most_of_it():
     assert turn_for(turns, 2, 6)["speaker"] == "b"
     assert turn_for(turns, 10.5, 11)["speaker"] == "b"  # a word just after its turn
     assert turn_for(turns, 12, 13) is None
+    halting = [{"start": 0, "end": 2, "speaker": "a"}, {"start": 2, "end": 5, "speaker": "b"}, {"start": 5, "end": 7, "speaker": "a"}]
+    assert turn_for(halting, 0, 7)["speaker"] == "a"  # 4 s in two turns, against 3 s in one
 
 
 def test_a_meeting_begun_before_resumes_after_its_last_transcribed_passage():

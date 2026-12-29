@@ -1,4 +1,4 @@
-"""Build Nova: verify model, compile exe, assemble dist/.
+"""Build Nova: download the missing models, compile exe, assemble dist/.
 
 Usage:
   uv run --extra cohere --extra meetings --extra dev python scripts/build.py
@@ -23,7 +23,10 @@ from pathlib import Path
 import yaml
 
 from wisper.config.load_config import load_config
+from wisper.engines.assets.cohere_dir import cohere_dir
+from wisper.engines.assets.constants import PARAKEET_DIR
 from wisper.engines.assets.validate_model import validate_model
+from wisper.meetings.speaker_models.validate_speaker_models import validate_speaker_models
 
 ROOT      = Path(__file__).resolve().parents[1]
 MODELS    = ROOT / "models"
@@ -35,6 +38,36 @@ TK        = "--tk" in sys.argv
 def _folder(debug: bool) -> Path:
     """dist/Nova, NovaDebug, NovaTk or NovaDebugTk: a tkinter build never replaces the Rune one."""
     return DIST / (("NovaDebug" if debug else "Nova") + ("Tk" if TK else ""))
+
+
+def _voices_ready() -> bool:
+    try:
+        validate_speaker_models(ROOT)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _download_missing() -> None:
+    """Fetch the least Nova needs: the configured speech model (Cohere Nano by default) and the meeting voices.
+
+    A failed download does not stop here: _check_models refuses to build without the speech model, and without the
+    voices meetings are still transcribed, so main only says so.
+    """
+    cfg = load_config(CONFIG)
+    variant = "parakeet" if cfg.backend == "parakeet" else cfg.cohere_model
+    standard = ROOT / (PARAKEET_DIR if variant == "parakeet" else cohere_dir(variant))
+    commands = []
+    try:
+        validate_model(cfg.selected_model_dir(ROOT), cfg.backend, variant)
+    except FileNotFoundError:
+        if cfg.selected_model_dir(ROOT) == standard:  # a folder of the user's own is theirs to fill
+            commands.append(["download_model.py", "--model", variant])
+    if not _voices_ready():
+        commands.append(["download_meeting_models.py"])
+    for script, *options in commands:
+        print(f"Missing models: running {' '.join([script, *options])}...", flush=True)
+        subprocess.run([sys.executable, str(ROOT / "scripts" / script), *options], cwd=ROOT)
 
 
 def _check_models() -> bool:
@@ -172,6 +205,7 @@ def main() -> int:
     link = "--link-models" in sys.argv
     print(f"=== Build Nova {'[DEBUG]' if debug else ''}{'[TKINTER]' if TK else ''} ===\n")
 
+    _download_missing()
     if not _check_models():
         return 1
 
@@ -195,6 +229,9 @@ def main() -> int:
     print(f"  UI         : " + ("tkinter" if TK else str(folder / "nova-ui.exe")))
     print(f"  Models     : {folder / 'models'}" + (f" -> {MODELS} (this PC only)" if link else ""))
     print(f"  Config     : {folder / 'config.yaml'}")
+    if not _voices_ready():
+        print("\nWARNING: the meeting voices could not be downloaded: meetings will not say who speaks.\n"
+              "Run scripts/download_meeting_models.py, then build again.")
     if debug:
         print("\n  [DEBUG] A console window will open — errors will be visible.")
     return 0

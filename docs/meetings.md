@@ -11,7 +11,7 @@ uv run python scripts/download_meeting_models.py
 uv run --extra cohere --extra meetings python -m wisper.app
 ```
 
-Les téléchargements sont explicites. Le démarrage, l’enregistrement et la transcription n’en déclenchent aucun. Les assets de voix sont vérifiés par SHA-256 avant utilisation : diarisation NVIDIA Nemotron 3 Diarization (OpenMDW 1.1, environ 400 Mo), empreintes vocales 3D-Speaker ERes2Net VoxCeleb (Apache-2.0). Après une mise à jour de Nova, relancer `download_meeting_models.py` : il ne télécharge que ce qui manque, et sans ces modèles la transcription continue sans attribution. Les licences accompagnent les modèles dans `models/meeting-speakers`. Les modèles ASR conservent leurs licences d’origine (voir [Cohere](cohere.md)).
+Le démarrage, l’enregistrement et la transcription ne déclenchent aucun téléchargement. Seul le build télécharge ce qui manque : le modèle de dictée choisi (Nano par défaut) et les voix. Les assets de voix sont vérifiés par SHA-256 avant utilisation : diarisation NVIDIA Nemotron 3 Diarization (OpenMDW 1.1, environ 400 Mo), empreintes vocales 3D-Speaker ERes2Net VoxCeleb (Apache-2.0). Après une mise à jour de Nova, relancer `download_meeting_models.py` : il ne télécharge que ce qui manque, et sans ces modèles la transcription continue sans attribution. Les licences accompagnent les modèles dans `models/meeting-speakers`. Les modèles ASR conservent leurs licences d’origine (voir [Cohere](cohere.md)).
 
 Pour un proxy d’entreprise, utiliser `HTTPS_PROXY` et un bundle CA approuvé via `SSL_CERT_FILE`. La vérification TLS reste activée.
 

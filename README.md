@@ -92,23 +92,25 @@ uv sync --extra cohere-gpu --extra meetings --extra dev
 
 > `--extra cohere` installs PyTorch and the pinned Transformers implementation. `--extra cohere-gpu` installs the same with PyTorch's CUDA 12.8 build (GTX 900 to RTX 50 cards, a recent NVIDIA driver); use one or the other, and the same one in the build command. `--extra meetings` adds WASAPI recording and PyAV for local audio/video import. `--extra dev` adds build/test/benchmark tools. For Parakeet dictation alone, omit `--extra cohere` and set `backend: parakeet` in `config.yaml` (without it, Cohere fails to load and Nova falls back to Parakeet).
 
-### 3. Download the model
+### 3. Download the models
 
 ```bash
+# The least Nova needs: Cohere Nano (about 900 MB) and the voices of meetings, to tell who speaks (about 420 MB)
 uv run --extra cohere python scripts/download_model.py --model nano
-uv run --extra cohere python scripts/download_model.py --model parakeet
-# Optional larger model:
-uv run --extra cohere python scripts/download_model.py --model 2.0
 uv run python scripts/download_meeting_models.py
+# Optional: the Parakeet fallback, and a larger Cohere model
+uv run --extra cohere python scripts/download_model.py --model parakeet
+uv run --extra cohere python scripts/download_model.py --model 2.0
 ```
 
-Downloads are explicit and resumable for Cohere. No downloads happen at application startup. Installed models live in `models/`:
+If you only want to [build](#build) the application, skip this step: the build downloads the first two when they are missing. Files already there are kept, so run the second command again after updating Nova. Nova itself downloads nothing at startup. Installed models live in `models/`:
 
 ```
 models/
 ├── cohere-transcribe-2.0-nano/
+├── meeting-speakers/
 ├── cohere-transcribe-2.0/       # optional
-└── sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/
+└── sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/  # optional
     ├── encoder.int8.onnx
     ├── decoder.int8.onnx
     ├── joiner.int8.onnx
@@ -127,7 +129,7 @@ uv run --extra cohere --extra meetings python src/wisper/app.py
 
 ## Build
 
-The build script checks for the model, compiles the executable with PyInstaller, builds the Rune UI (`nova-ui.exe`: pill, tray and windows) with Cargo, and assembles the final `dist/` folder. The UI needs Rust from [rustup](https://rustup.rs); `ui/rust-toolchain.toml` selects the compiler.
+The build script downloads the missing models (the one `config.yaml` selects, Cohere Nano by default, and the voices of meetings), compiles the executable with PyInstaller, builds the Rune UI (`nova-ui.exe`: pill, tray and windows) with Cargo, and assembles the final `dist/` folder. The UI needs Rust from [rustup](https://rustup.rs); `ui/rust-toolchain.toml` selects the compiler.
 
 ```bash
 # Rune interface, in dist/Nova:
@@ -150,7 +152,7 @@ dist/
     └── models/       ← installed local checkpoints
 ```
 
-> If `models/` is missing, the script exits with an error and tells you to run `download_model.py` first.
+> Without Internet, put the models in `models/` first. Without the speech model the script exits with an error; without the voices it warns you, and meetings are transcribed without speakers.
 
 To distribute Nova, copy the entire `dist/Nova/` folder. No Python installation is needed. The directory-based build avoids unpacking PyTorch at every launch. `--debug` produces `dist/NovaDebug/NovaDebug.exe`. Rebuilding preserves notes, launcher settings and your `config.yaml` values (new settings are added); the previous config is backed up as `config.yaml.bak`.
 

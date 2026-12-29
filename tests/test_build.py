@@ -61,6 +61,28 @@ def test_build_copies_models_without_hf_cache_and_backs_up_config(tmp_path, monk
     assert (dist / "notes.json").read_text() == '["keep"]'  # never overwritten
 
 
+@pytest.mark.parametrize("config, expected", [
+    ("backend: cohere\n", [["download_model.py", "--model", "nano"], ["download_meeting_models.py"]]),
+    ("backend: cohere\ncohere_model: '2.0'\n", [["download_model.py", "--model", "2.0"], ["download_meeting_models.py"]]),
+    ("backend: parakeet\n", [["download_model.py", "--model", "parakeet"], ["download_meeting_models.py"]]),
+    ("backend: cohere\ncohere_model_dir: elsewhere\n", [["download_meeting_models.py"]]),  # the user's own folder
+])
+def test_build_downloads_only_the_models_it_lacks(tmp_path, monkeypatch, config, expected):
+    build = build_module()
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "CONFIG", tmp_path / "config.yaml")
+    build.CONFIG.write_text(config, encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(build.subprocess, "run", lambda args, cwd: calls.append([Path(args[1]).name, *args[2:]]))
+    build._download_missing()
+    assert calls == expected
+    calls.clear()
+    monkeypatch.setattr(build, "validate_model", lambda *args: None)
+    monkeypatch.setattr(build, "validate_speaker_models", lambda root: root)
+    build._download_missing()
+    assert calls == []
+
+
 def test_build_rejects_incomplete_selected_model(tmp_path, monkeypatch):
     build = build_module()
     monkeypatch.setattr(build, "ROOT", tmp_path)
@@ -132,7 +154,8 @@ def test_tkinter_build_goes_to_its_own_folder_without_the_rune_ui(tmp_path, monk
     stale = tmp_path / "dist/NovaTk/nova-ui.exe"
     stale.parent.mkdir(parents=True)
     stale.write_bytes(b"old")
-    for name in ("_check_models", "_compile"):
+    monkeypatch.setattr(build, "_voices_ready", lambda: True)
+    for name in ("_download_missing", "_check_models", "_compile"):
         monkeypatch.setattr(build, name, lambda *args: True)
     for name in ("_copy_models", "_migrate_single_file_data", "_copy_config"):
         monkeypatch.setattr(build, name, lambda *args: None)

@@ -10,3 +10,4 @@ Local meeting documents. Audio is streamed separately; JSON updates are atomic.
 - `local_audio.py` — resolves a WAV name inside a meeting folder.
 - `recover_meeting.py` — recovers an interrupted meeting from its WAV headers.
 - `edit_segment.py` — edits a segment's text or speaker and refreshes voice references.
+- `redirect_channels.py` — points the diarizer channels of a merged speaker at the one kept.

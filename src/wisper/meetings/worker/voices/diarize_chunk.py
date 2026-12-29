@@ -1,54 +1,43 @@
-from types import SimpleNamespace
-
 import numpy as np
 
-from wisper.meetings.voices.normalized import normalized
 from wisper.meetings.worker.audio.audio_window import audio_window
-from wisper.meetings.worker.voices.collapse_overlaps import collapse_overlaps
-from wisper.meetings.worker.voices.speaker_for import speaker_for
+from wisper.meetings.worker.diarizer.constants import LOOKAHEAD
+from wisper.meetings.worker.voices.channel_turns import channel_turns
+from wisper.meetings.worker.voices.link_voices import link_voices
+from wisper.meetings.worker.voices.recognize import recognize
+from wisper.meetings.worker.voices.voice_for import voice_for
+from wisper.meetings.worker.voices.voice_print import voice_print
 
 
 def diarize_chunk(folder, data, chunk, track, diarizer, extractor, profiles):
-    # The file alone: a passage is decoded across files, so turns need no context around them, and a 10 s file
-    # fills one diarization window exactly (any audio past it would cost a whole second window).
-    origin = chunk["start"]
-    finish = chunk["start"] + chunk["duration"]
-    samples = audio_window(folder, track, origin, finish)
+    origin, source = chunk["start"], track["source"]
+    # Past the end of the track, the look-ahead is silence.
+    heard = audio_window(folder, track, origin, origin + chunk["duration"] + LOOKAHEAD * .08)
+    samples = heard[:round(chunk["duration"] * 16000)]
     turns = []
     if samples.size >= 8000 and np.max(np.abs(samples), initial=0) >= .0001:
         try:
             if diarizer is None:
                 raise RuntimeError("Voix indisponibles")
-            # Sherpa 1.13.2 can crash on an incomplete 10 s window following silence: a shorter last file is padded.
-            padded = np.pad(samples, (0, (-samples.size) % 160000))
-            turns = diarizer.process(padded).sort_by_start_time()
+            turns = channel_turns(diarizer.activity(source, heard))
         except Exception:
             warning = "Certains passages sont transcrits sans attribution vocale (diarisation indisponible)."
             if warning not in data["warnings"]:
                 data["warnings"].append(warning)
-            turns = [SimpleNamespace(start=0, end=len(samples) / 16000, speaker=-1)]
-    assigned, vectors = {}, {}
-    for turn in sorted(turns, key=lambda t: t.end - t.start, reverse=True):
-        overlap = any(t.speaker != turn.speaker and t.start < turn.end and t.end > turn.start for t in turns)
-        audio = samples[max(0, int(turn.start * 16000)):int(turn.end * 16000)]
-        if extractor is None or overlap or turn.speaker < 0 or audio.size < 1.5 * 16000:
-            continue
-        try:
-            stream = extractor.create_stream()
-            stream.accept_waveform(16000, audio)
-            stream.input_finished()
-            if extractor.is_ready(stream):
-                vector = normalized(extractor.compute(stream)).tolist()
-                vectors[(turn.start, turn.end)] = vector
-                assigned[(turn.start, turn.end)] = speaker_for(vector, data["speakers"], profiles)
-        except Exception:
-            continue
-    for turn in collapse_overlaps(turns):
-        start, end = max(chunk["start"], origin + turn.start), min(finish, origin + turn.end)
-        if end <= start:
-            continue
-        # Mixed speech keeps no voice: a sentence in it is attributed to no one.
-        data.setdefault("turns", []).append({"source": track["source"], "start": start, "end": end,
-            "speaker": "unknown" if turn.overlap else assigned.get((turn.start, turn.end), "unknown"),
-            "embedding": None if turn.overlap else vectors.get((turn.start, turn.end)), "overlap": turn.overlap})
+            turns = [{"channel": None, "start": 0, "end": len(samples) / 16000, "overlap": False}]
+    for turn in turns:
+        start, end = origin + turn["start"], origin + turn["end"]
+        speaker, vector, fits = "unknown", None, False
+        channels = data.setdefault("channels", {}).setdefault(source, {})
+        # A doubtful murmur is transcribed, but adds nobody to the meeting.
+        if turn["channel"] is not None and (turn["sure"] or str(turn["channel"]) in channels):
+            channel = channels.setdefault(str(turn["channel"]), {"speakers": [], "odd": []})
+            vector = voice_print(extractor, samples[int(turn["solo"][0] * 16000):int(turn["solo"][1] * 16000)])
+            speaker, fits = voice_for(data, channel, source, start, end, vector)
+            if fits:
+                recognize(data["speakers"][speaker], profiles)
+                speaker = link_voices(data, source, speaker)
+        # An extract that does not fit its voice must not serve to remember it.
+        data.setdefault("turns", []).append({"source": source, "start": start, "end": end, "speaker": speaker,
+                                             "embedding": vector if fits else None, "overlap": turn["overlap"]})
     data.setdefault("diarized_chunks", []).append(chunk["file"])

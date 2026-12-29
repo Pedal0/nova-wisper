@@ -4,6 +4,7 @@ import uuid
 
 from wisper.meetings.store.edit_segment import edit_segment
 from wisper.meetings.store.read_meeting import read_meeting
+from wisper.meetings.store.redirect_channels import redirect_channels
 from wisper.ui.tk.windows_ui.text_area import text_area
 from wisper.ui.tk.windows_ui.window import window
 from wisper.shared.files.write_json import write_json
@@ -56,6 +57,7 @@ def _edit(self):
         key = choices[name.get()]
         current["speakers"].setdefault(key, data["speakers"][key])
         if merge.get() and key != segment["speaker"]:
+            redirect_channels(current, segment["speaker"], key)
             for other in current["segments"]:
                 if other["speaker"] == segment["speaker"] and other["id"] != segment["id"]:
                     edit_segment(current, other["id"], other["text"], key)

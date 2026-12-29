@@ -11,7 +11,7 @@ uv run python scripts/download_meeting_models.py
 uv run --extra cohere --extra meetings python -m wisper.app
 ```
 
-Les téléchargements sont explicites. Le démarrage, l’enregistrement et la transcription n’en déclenchent aucun. Les assets de voix sont vérifiés par SHA-256 avant utilisation : segmentation pyannote 3.0 INT8 (MIT), embeddings 3D-Speaker ERes2Net VoxCeleb (Apache-2.0). Les licences accompagnent les modèles dans `models/meeting-speakers`. Les modèles ASR conservent leurs licences d’origine (voir [Cohere](cohere.md)).
+Les téléchargements sont explicites. Le démarrage, l’enregistrement et la transcription n’en déclenchent aucun. Les assets de voix sont vérifiés par SHA-256 avant utilisation : diarisation NVIDIA Nemotron 3 Diarization (OpenMDW 1.1, environ 400 Mo), empreintes vocales 3D-Speaker ERes2Net VoxCeleb (Apache-2.0). Après une mise à jour de Nova, relancer `download_meeting_models.py` : il ne télécharge que ce qui manque, et sans ces modèles la transcription continue sans attribution. Les licences accompagnent les modèles dans `models/meeting-speakers`. Les modèles ASR conservent leurs licences d’origine (voir [Cohere](cohere.md)).
 
 Pour un proxy d’entreprise, utiliser `HTTPS_PROXY` et un bundle CA approuvé via `SSL_CERT_FILE`. La vérification TLS reste activée.
 
@@ -30,7 +30,7 @@ automatiquement remplacées par `auto` au chargement de la configuration.
 
 Le loopback capture tout le mix de cette sortie, notifications comprises. Il ne suit pas automatiquement un changement de casque/sortie. Après un changement de périphérique, arrêter et démarrer une nouvelle réunion. Une déconnexion signalée par le pilote, une saturation de la file audio ou une erreur disque arrête proprement la session avec un message. Une sortie silencieuse peut ne fournir aucun échantillon ; ce cas est indiqué dans la réunion.
 
-Le bouton Muet de Teams ne coupe pas le micro de Nova. Un casque limite le retour des haut-parleurs. Les pistes originales sont séparées, en PCM16 mono 16 kHz (environ 230 Mo par heure pour les deux pistes), dans des WAV bornés à 10 secondes. Seuls les lots fermés sont transcrits. Chaque piste est transcrite en continu, comme la dictée : un passage traverse les fichiers, les pauses courtes et les changements de voix, et n’est coupé qu’en fin de phrase, grâce aux horodatages de mots de Transcribe (torchaudio). La phrase encore ouverte à la fin d’un lot est retranscrite avec l’audio qui suit ; une pause de 2 secondes la termine. Chaque phrase prend ensuite la voix qui en prononce la plus grande part (une phrase dite sur une autre reste « Voix à identifier »). Seule la parole repérée par la diarisation, avec les pauses de moins de 2 secondes qui la séparent, est transcrite. Sans horodatages, un passage est gardé entier, jusqu’à 25 secondes. Le traitement utilise du mono 16 kHz. Les trous d’horloge restent des silences, sans recoller des périodes éloignées.
+Le bouton Muet de Teams ne coupe pas le micro de Nova. Un casque limite le retour des haut-parleurs. Les pistes originales sont séparées, en PCM16 mono 16 kHz (environ 230 Mo par heure pour les deux pistes), dans des WAV bornés à 10 secondes. Seuls les lots fermés sont transcrits. Chaque piste est transcrite en continu, comme la dictée : un passage traverse les fichiers, les pauses courtes et les changements de voix, et n’est coupé qu’en fin de phrase, grâce aux horodatages de mots de Transcribe (torchaudio). La phrase encore ouverte à la fin d’un lot est retranscrite avec l’audio qui suit ; une pause de 2 secondes la termine. Chaque phrase prend ensuite la voix qui en prononce la plus grande part, même quand deux personnes parlent ensemble. Seule la parole repérée par la diarisation, avec les pauses de moins de 2 secondes qui la séparent, est transcrite. Sans horodatages, un passage est gardé entier, jusqu’à 25 secondes. Le traitement utilise du mono 16 kHz. Les trous d’horloge restent des silences, sans recoller des périodes éloignées.
 
 Le moteur ASR et les modèles de voix restent chargés entre les lots pour éviter de payer leur chargement à chaque fois. Le processus est libéré à la fin du traitement. Le délai après arrêt dépend du dernier lot (au plus 10 secondes d’audio par piste), du retard affiché et de la vitesse du PC : une machine plus lente que le débit audio peut accumuler du travail. **Transcribe 2.0 est le modèle de réunion par défaut** ; le choix du modèle dans Paramètres est respecté.
 
@@ -57,7 +57,14 @@ Un texte corrigé manuellement est conservé à la reprise ; changer seulement s
 
 **Nommer / mémoriser la voix** renomme l’intervenant. Une confirmation distincte permet d’enregistrer sa voix pour les réunions suivantes. Il faut au moins trois secondes cumulées de passages fiables (chacun d’au moins 1,5 seconde), sans chevauchement ni écho identifié.
 
-La reconnaissance est une proposition corrigeable. Les seuils de similarité sont conservateurs mais ne constituent pas une probabilité d’identité ; ils demandent une validation sur les voix et micros réels. Un changement de microphone, une voix courte ou plusieurs personnes parlant ensemble peuvent empêcher une correspondance. Les passages mélangés restent « Voix à identifier ». Si les modèles de diarisation manquent ou lèvent une erreur Python, la transcription continue sans attribution. Un plantage natif peut interrompre le processus de traitement ; la capture et les checkpoints déjà écrits sont conservés.
+La reconnaissance est une proposition corrigeable. Les seuils de similarité sont conservateurs mais ne constituent pas une probabilité d’identité ; ils demandent une validation sur les voix et micros réels. Un changement de microphone, une voix courte ou plusieurs personnes parlant ensemble peuvent empêcher une correspondance.
+
+Deux modèles se complètent, sur le processeur dans les deux cas :
+
+- **La diarisation** suit jusqu’à 8 voix par piste, du début à la fin de la réunion. Sa mémoire est gardée dans `voices.pt`, dans le dossier de la réunion : une reprise continue avec les mêmes intervenants.
+- **Les empreintes vocales** comparent les voix entre elles, sur les extraits d’au moins 1,5 seconde où une personne parle seule. Deux intervenants qui se ressemblent (le même sur le micro et sur la sortie PC, par exemple) sont réunis. À l’inverse, deux extraits qui se ressemblent entre eux mais pas à leur intervenant en créent un nouveau et récupèrent leurs passages : c’est ainsi qu’une neuvième personne est trouvée. Un extrait isolé, rire ou écho, ne crée personne. À chaque extrait, un intervenant sans nom est aussi comparé aux voix mémorisées.
+
+Un passage corrigé à la main garde son intervenant. Deux intervenants à qui vous avez donné des noms différents ne sont jamais réunis. Si les modèles de diarisation manquent ou lèvent une erreur Python, la transcription continue sans attribution. Un plantage natif peut interrompre le processus de traitement ; la capture et les checkpoints déjà écrits sont conservés.
 
 Un écho probable est signalé seulement si le texte et la forme d’onde concordent entre micro et PC à des instants proches. Il est exclu de la synthèse, reste visible et peut être réintégré depuis **Corriger / attribuer**. Cette détection prudente n’élimine pas tous les échos.
 
@@ -100,7 +107,7 @@ la précédente ; une annulation ou une erreur conserve la précédente et l’o
 - Profils : `%LOCALAPPDATA%\Nova\voices.json` ; clé : `summary-key.dpapi`.
 - `NOVA_DATA_DIR` remplace le dossier de données, notamment pour les tests.
 - Effacer une réunion supprime ses WAV, transcription, compte rendu et traduction, sans effacer les profils confirmés. Effacer un profil empêche sa réutilisation future, sans modifier les transcriptions passées.
-- Les WAV actifs ont des en-têtes mis à jour et les JSON sont remplacés atomiquement. `capture.json` appartient au thread de capture ; `meeting.json` au traitement ; `minutes-cache.json` conserve les réponses API et le brouillon. Cette séparation évite qu’une sauvegarde de capture écrase la transcription ou le CR en cours. Au prochain démarrage, une session interrompue redevient récupérable. Une coupure matérielle ou un disque défaillant peut néanmoins perdre les derniers buffers.
+- Les WAV actifs ont des en-têtes mis à jour et les JSON sont remplacés atomiquement. `capture.json` appartient au thread de capture ; `meeting.json` au traitement ; `minutes-cache.json` conserve les réponses API et le brouillon ; `voices.pt`, la mémoire des voix de la réunion. Cette séparation évite qu’une sauvegarde de capture écrase la transcription ou le CR en cours. Au prochain démarrage, une session interrompue redevient récupérable. Une coupure matérielle ou un disque défaillant peut néanmoins perdre les derniers buffers.
 - Une sauvegarde finale refusée peut être réessayée. Une suppression garde le manifeste tant qu’un fichier audio résiste à l’effacement. Un document invalide est signalé dans les logs et laissé sur disque sans bloquer les autres réunions.
 - Réunions/API et niveau des logs : prochaine utilisation. Moteur de dictée, raccourci, micro de dictée et overlay : **redémarrer Nova**.
 - Le build conserve la configuration existante et en fait une copie `.yaml.bak`. Les données de réunion sont hors du dossier de build.
@@ -125,7 +132,8 @@ pendant l’identification des voix du lot 560–570 s. Dernier avancement compl
 Le passage conservé reproduit le plantage en appelant seulement `diarizer.process`,
 sans charger Transcribe 2.0. Compléter ses fenêtres de 10 secondes avec du silence
 évite le plantage sur cet extrait ; les horodatages restent bornés à l’audio d’origine.
-Ce contournement est appliqué avant la diarisation. La stabilité du traitement complet
+Depuis le passage à Nemotron 3, la diarisation n’utilise plus Sherpa : ce plantage ne la
+concerne plus. Seules les empreintes vocales y restent. La stabilité du traitement complet
 d’une heure reste non validée.
 
 Avec ce contournement, le rejeu des **150 lots conservés sur les deux pistes**
@@ -151,6 +159,8 @@ Validation du traitement continu (9 décembre 2026) : **166 tests réussis**, d�
 Sur le PC de référence, une capture réelle a produit simultanément les pistes micro Intel (48 kHz, quatre canaux) et loopback Realtek (48 kHz, deux canaux), avec arrêt propre. Les fenêtres Tk et la persistance des corrections ont été exercées. Les essais synthétiques valident le chemin technique, pas la qualité en réunion réelle.
 
 Un essai hors ligne de 26 secondes avec deux voix synthétiques et rotation WAV forcée à 12 secondes a terminé en environ 64 secondes avec Transcribe 2.0, à 8,2 Gio de RAM au pic. Les deux voix sont distinguées ; de courts passages restent inconnus et une voix peut être sur-segmentée en plusieurs intervenants à fusionner manuellement.
+
+Diarisation Nemotron 3 (29 décembre 2026) : environ 85 secondes de processeur pour 10 minutes de piste, empreintes vocales comprises, contre 18 auparavant, et environ 250 Mo de RAM en plus. Une réunion réelle de 33 minutes, rejouée comme un enregistrement en direct 5 fois plus rapide, est prête 3 secondes après l’arrêt (4 threads, modèle Nano). Par rapport à avant, son texte perd 0,4 % des mots, en change 1,3 % et en gagne 1,3 %. Une annulation suivie d’une reprise donne les mêmes intervenants qu’un traitement d’une traite. Les seuils de ressemblance viennent de cette seule réunion : ils restent à confirmer sur d’autres voix et d’autres micros.
 
 Capture mono 16 kHz (17 décembre 2026) : chaque piste est convertie par le thread disque, pas par le callback audio. Les canaux sont moyennés comme à la lecture, puis PyAV rééchantillonne en gardant son état d’un bloc à l’autre : pas de clic aux bords des blocs ni des fichiers, et les débuts de fichiers restent exacts. 30 minutes synthétiques (micro 48 kHz stéréo, loopback 96 kHz 8 canaux) : 3 110 Mo natifs deviennent **115,2 Mo**, convertis environ 600 fois plus vite que le temps réel. Une capture réelle de 10 secondes avec ces deux formats a écrit 32 ko/s par piste. Les réunions enregistrées avant gardent leur format natif : elles s’ouvrent, s’écoutent et se retraitent comme avant.
 
